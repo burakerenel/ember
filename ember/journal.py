@@ -61,10 +61,17 @@ def line(ev: dict, clock: str = "") -> str | None:
         return (f"{at}beyin ölçüldü: doluluk {ev.get('crowding')} (kullanılan {ev.get('used')}, "
                 f"yenilik {ev.get('novelty')}), budanan {ev.get('pruned')}{grew}")
     if k == "uneasy":
-        names = {"touch": "dokunuş", "words": "söz", "taste": "tat", "learning": "öğrenme",
-                 "novelty": "beklenmedik", "harsh": "sert ton", "kind": "nazik ton"}
+        names = {"touch": "dokunuş", "words": "söz", "sweet": "tatlı", "bitter": "acı", "learning": "öğrenme",
+                 "novelty": "beklenmedik", "harsh": "sert ton", "kind": "nazik ton",
+                 "warming": "ısınma", "cooling": "serinleme"}
         f = ", ".join(f"{names.get(k, k)} {v}" for k, v in (ev.get("features") or {}).items() if v)
         return f"{at}tedirgin oldu ({f}), tedirginlik {ev.get('level')}"
+    if k == "tasted":
+        sw, bi = ev.get("sweet") or 0, ev.get("bitter") or 0
+        kind = "tatlı (besleyici)" if sw > bi and sw > 0.05 else "acı (bildiğiyle çelişiyor)" if bi > 0.05 else "tatsız (zaten biliyordu)"
+        return f"{at}tattı: \"{ev.get('prompt')}\" {kind}, tatlı {sw}, acı {bi}"
+    if k == "held":
+        return f"{at}acı bir bilgiyi bu gece sindirmedi, bir gece daha bekletiyor: {', '.join(ev.get('prompts') or [])}"
     if k == "paused":
         return f"{at}bir mesaj geldi: öğrenmeyi o adımın sonunda durdurdu, kaydetti, mesaja dönüyor"
     if k == "learned":

@@ -21,7 +21,8 @@ import random
 
 DIALS = ("dopamine", "octopamine", "unease")
 # what the sense organs report about one moment (see senses.py)
-FEATURES = ("touch", "words", "taste", "learning", "novelty", "harsh", "kind")
+FEATURES = ("touch", "words", "sweet", "bitter", "learning", "novelty", "harsh", "kind", "warming", "cooling",
+            "scent", "strange_song", "familiar_song", "loud")
 BODY_STATE = ("fatigue", "hunger", "stress")
 
 # innate wiring: feature -> dial, first-generation range. Not listed: (-0.05, 0.05),
@@ -29,13 +30,25 @@ BODY_STATE = ("fatigue", "hunger", "stress")
 WIRING = {
     ("touch", "octopamine"): (0.25, 0.45),      # being written to wakes it up
     ("words", "octopamine"): (0.05, 0.2),
-    ("taste", "dopamine"): (0.05, 0.2),         # a meal arriving
+    ("sweet", "dopamine"): (0.3, 0.8),          # nourishing news: sweet cells -> reward
+    ("bitter", "unease"): (0.3, 0.7),           # news that contradicts what it knows
+    ("bitter", "dopamine"): (-0.3, 0.0),
     ("learning", "dopamine"): (2.0, 4.0),       # surprise that fell: a good question
     ("novelty", "unease"): (1.0, 2.0),          # far less expected than usual
     ("novelty", "octopamine"): (0.1, 0.4),
     ("harsh", "unease"): (0.4, 0.8),            # the parent hears a harsh tone
     ("kind", "unease"): (-0.7, -0.3),           # kindness settles it (inhibition)
     ("kind", "dopamine"): (0.0, 0.2),
+    ("warming", "unease"): (0.3, 0.7),          # the machine heating up: the warm cells fire
+    ("warming", "octopamine"): (-0.3, -0.05),   # and it slows down
+    ("cooling", "dopamine"): (0.05, 0.2),       # cooling off feels good
+    ("cooling", "unease"): (-0.4, -0.1),
+    ("scent", "octopamine"): (0.1, 0.3),        # something familiar is coming: it turns toward it
+    ("scent", "dopamine"): (0.0, 0.15),
+    ("strange_song", "unease"): (0.2, 0.5),     # a typing rhythm far from its parent's
+    ("strange_song", "octopamine"): (0.1, 0.4),
+    ("familiar_song", "unease"): (-0.3, -0.05), # its parent's rhythm calms it
+    ("loud", "octopamine"): (0.05, 0.2),        # longer words than usual
 }
 # how the body's state at the moment scales each dial's response: gain = exp(sum m * state)
 MODULATION = {
@@ -64,6 +77,14 @@ SPECIES: dict[str, tuple[float, float]] = {
     "arousal_hold": (0.4, 0.6),          # octopamine above this holds sleep off
     "effort_base": (0.55, 0.75), "effort_work": (0.2, 0.4), "effort_host": (0.1, 0.3),
     "effort_resilience": (0.3, 0.5),
+    "effort_heat": (0.3, 0.8),           # how much warmth tires it
+    # --- temperature (thermosensation) ----------------------------------------------------
+    "pref_celsius": (45.0, 60.0),        # the machine temperature it likes best
+    "temp_tolerance": (6.0, 14.0),       # degrees away from that before it is half bothered
+    "heat_stress": (0.3, 0.6),           # stress floor when too warm
+    "heat_aversion": (1.5, 3.0),         # chance to rest instead of practising = warm ** this
+    "heat_dull": (0.5, 1.5),             # warmth dulls learning: rate * exp(cool_keen*cool - heat_dull*warm)
+    "cool_keen": (0.1, 0.4),
     "work_awake": (0.3, 0.5), "work_thinking": (0.4, 0.6), "work_practising": (0.5, 0.7),
     "work_feeding": (0.5, 0.7), "work_learning": (0.9, 1.1),
     "effort_message": (0.002, 0.004),   # sleep pressure a message adds
@@ -88,6 +109,14 @@ SPECIES: dict[str, tuple[float, float]] = {
     "satiety": (0.5, 0.8),               # how much one answered question fills it
     "appetite": (2.0, 4.0),              # chance to go looking for food = hunger ** appetite
     "reward_margin": (0.01, 0.05),       # how much surer it must be for a question to count
+    # --- smell and hearing (antenna.py) -------------------------------------------------------
+    "smell_threshold": (1.0, 3.0),       # scent = closeness ** this: higher needs a closer scent
+    "rhythm_adapt": (0.02, 0.08),        # how fast it learns its parent's typing rhythm
+    "hearing_acuity": (0.5, 2.0),        # strange = z / (z + this): lower hears smaller changes
+    "orient_seconds": (2.0, 6.0),        # how long it stays turned toward a scent
+    # --- taste (taste.py) ------------------------------------------------------------------
+    "bitter_caution": (0.3, 0.8),        # a bitter fact is pressed in this much more lightly
+    "bitter_doubt": (1.0, 3.0),          # chance to hold a once-heard bitter trace a night = bitter ** this
     # --- learning -------------------------------------------------------------------------
     "cortex_plasticity": (0.8, 1.25),    # learning rate multiplier
     "practice_lr": (0.4, 0.6),

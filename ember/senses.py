@@ -4,9 +4,12 @@ Nothing here says "a message raises octopamine by 0.35". A moment is described
 by what the sense organs report (``FEATURES`` in genes.py):
 
     touch     someone wrote to it                  words     how much they wrote
-    taste     a meal (an answer to its question)   learning  how much less unsure it got
+    sweet     new knowledge that nourishes         bitter    new knowledge that contradicts it
+              (both from taste.py)                 learning  how much less unsure it got
     novelty   how far a message beat its usual surprise
     harsh     how harsh the parent heard it        kind      how kind
+    warming   the machine heating up               cooling   the machine cooling off
+              (warm and cool cells, from the real CPU or GPU temperature; body.py)
 
 Those numbers go through one receptor layer, a small matrix ``W`` (feature x
 dial). Then:

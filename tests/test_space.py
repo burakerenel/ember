@@ -169,12 +169,17 @@ class FakeMind:
 
 
     def continue_text(self, text, max_new_tokens=24, temperature=0.7):
+        if text.strip() == "User:":
+            return " Adın ne?"                   # a question its own weights come up with
         if "adın" in text.lower():
             return f" Benim adım {self.name}."
         return " Bilmiyorum."
 
     def loss(self, prompt, answer):
         return 0.5 if self.name in answer else 2.0
+
+    def surprise(self, context, text):
+        return 1.0
 
 
 class FakeTutor:
@@ -305,7 +310,7 @@ def test_statements_wait_for_sleep_then_get_pruned(client):
     assert len(life.hippocampus) == 0                    # slept on, then let go from RAM
     learned = rt.mind.learned
     assert any("Ateş sıcaktır" in p + a for p, a in learned)
-    # replay made up by its own weights, so the night keeps what it already knows
+    # replay: a question its own weights asked, answered by its own weights; none written by hand
     assert any(a.startswith("Benim adım") for _, a in learned)
 
 
@@ -406,3 +411,52 @@ def test_a_message_is_a_touch_and_a_harsh_tone_makes_it_uneasy(client):
     assert levels["octopamine"] > 0.15                # touched (how much is up to its genes and body)
     rt.digest("Yanlış söyledin.")
     assert rt.chem.unease > 0.4                        # the parent read the tone, no keyword rules
+
+
+def test_temperature_is_felt_against_a_gene():
+    from ember.body import Body
+    from ember.genes import midpoint
+    g = midpoint()
+    b = Body(genes=g)
+    b.tick(1.0, vitals={"cpu": 0.1, "mem": 0.1, "celsius": g["pref_celsius"] + 3 * g["temp_tolerance"]})
+    assert b.warm > 0.7 and b.cool == 0.0
+    assert b.stress >= g["heat_stress"] * b.warm - 1e-9           # too warm weighs on it
+    hot_effort = b.effort()
+    b.tick(1.0, vitals={"celsius": g["pref_celsius"] - g["temp_tolerance"]})
+    assert b.cool == 0.5 and b.warm == 0.0 and b.effort() < hot_effort
+    b.tick(1.0, vitals={"celsius": None})                       # no sensor: no sense, nothing made up
+    assert b.celsius is None and b.warm == b.cool == 0.0
+
+
+def test_taste_sweet_bland_bitter():
+    from ember.taste import taste
+
+    class M:
+        available = True
+        def __init__(self, own, losses):
+            self.own, self.losses = own, losses
+        def continue_text(self, text, max_new_tokens=24, temperature=0.7):
+            return " " + self.own
+        def loss(self, prompt, answer):
+            return self.losses.get(answer, 1.0)
+
+    bland = taste(M("Paris.", {"Paris.": 0.5}), "Fransa'nın başkenti?", "Paris.", usual=1.0)
+    assert bland.sweet == bland.bitter == 0.0                   # it knew it already
+    sweet = taste(M("bilmem", {"Ankara.": 3.0, "bilmem": 2.5}), "Başkent?", "Ankara.", usual=1.0)
+    assert sweet.sweet > 0.5 and sweet.bitter == 0.0            # news, and no firm belief of its own
+    bitter = taste(M("Ember.", {"Nova.": 3.0, "Ember.": 0.2}), "Adın ne?", "Nova.", usual=1.0)
+    assert bitter.bitter > bitter.sweet > 0                     # news that contradicts what it is sure of
+
+
+def test_typing_is_smelled_and_heard_not_kept(client):
+    rt = client.app.state.ember
+    r = client.post("/api/typing", json={"draft": "Senin adın", "gaps": [0.2, 0.22, 0.18, 0.21]}).json()
+    assert 0.0 < r["scent"] <= 1.0
+    for _ in range(20):                                         # it learns its parent's rhythm
+        r = client.post("/api/typing", json={"draft": "", "gaps": [0.2, 0.21, 0.19]}).json()
+    assert r["strange"] < 0.3
+    r = client.post("/api/typing", json={"draft": "", "gaps": [0.02, 0.03, 0.02]}).json()
+    assert r["strange"] > 0.5                                   # a much faster song is strange
+    st = client.get("/api/state").json()
+    assert st["status"] == "orienting" and "antenna" in st
+    assert "Senin adın" not in json.dumps(rt.antenna.to_json())    # the draft is not kept

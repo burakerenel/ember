@@ -36,6 +36,10 @@ class Trace:
     trained: int = 0       # times it was pressed into the weights while awake
     consolidated: bool = False   # trained in during sleep: can be let go
     at: float = 0.0
+    sweet: float = 0.0     # how it tasted (taste.py): nourishing news
+    bitter: float = 0.0    # or news that contradicts what it knows
+    heard: int = 1         # how many times this key was heard (a repeated contradiction is believed)
+    held: int = 0          # nights it was held back for being bitter
 
 
 class Hippocampus:
@@ -53,11 +57,15 @@ class Hippocampus:
         ids = []
         with self._lock:
             keys = {getattr(l, "key", None) for l in lessons} - {None, ""}
+            heard: dict[str, int] = {}
             for t in [t for t in self._traces.values() if t.key in keys]:
+                if t.answer in {l.answer for l in lessons if getattr(l, "key", None) == t.key}:
+                    heard[t.key] = t.heard     # the same thing again
                 del self._traces[t.id]       # a new name replaces the old one
             for l in lessons:
+                k = getattr(l, "key", None)
                 t = Trace(self._next, l.kind, l.prompt, l.answer, l.importance,
-                          getattr(l, "key", None), at=time.time())
+                          k, at=time.time(), heard=heard.get(k, 0) + 1)
                 self._traces[t.id] = t
                 ids.append(t.id)
                 self._next += 1
@@ -74,6 +82,18 @@ class Hippocampus:
             ts = [t for t in ts if not t.consolidated]
         ts.sort(key=lambda t: (-t.importance, t.id))
         return [asdict(t) for t in ts]
+
+    def set_taste(self, i: int, sweet: float, bitter: float) -> None:
+        with self._lock:
+            if i in self._traces:
+                self._traces[i].sweet, self._traces[i].bitter = sweet, bitter
+
+    def hold(self, ids: list[int]) -> None:
+        """Bitter traces kept back from tonight's sleep (one night at most)."""
+        with self._lock:
+            for i in ids:
+                if i in self._traces:
+                    self._traces[i].held += 1
 
     def mark_trained(self, ids: list[int]) -> None:
         with self._lock:

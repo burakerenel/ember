@@ -29,6 +29,7 @@ import logging
 import queue
 import random
 import inspect
+import math
 import threading
 import time
 from pathlib import Path
@@ -45,6 +46,8 @@ from .knowledge import ANSWER, THINK, Knowledge, age_lessons
 from .life import Life
 from .mood import loneliness, mood
 from .senses import Senses
+from .taste import taste
+from .antenna import Antenna
 from .nebula import render_face
 from .teach import Lesson, format_prompt, understand
 
@@ -57,13 +60,8 @@ STATUS_TR = {
     "digesting": "uyandı, dün gece öğrendiklerini işliyor",
     "feeding": "merak ettiğini soruyor",
     "listening": "dinliyor, birazdan bakacak",
+    "orienting": "bir şey geliyor, kokusunu alıyor",
 }
-
-
-# Questions Ember asks itself in its sleep to replay who it is. Only the
-# questions are here; the answers come from its own weights.
-SELF_PROBES = ("Senin adın ne?", "Adın ne?", "Babanın adı ne?", "Annenin adı ne?", "Ben kimim?",
-               "Kaç yaşındasın?", "What is your name?")
 
 
 try:  # the web API is optional; the life loop and GUI work without FastAPI
@@ -71,8 +69,12 @@ try:  # the web API is optional; the life loop and GUI work without FastAPI
 
     class PromptIn(BaseModel):
         text: str
+
+    class TypingIn(BaseModel):
+        draft: str = ""
+        gaps: list[float] = []
 except ImportError:  # pragma: no cover
-    PromptIn = None  # type: ignore
+    PromptIn = TypingIn = None  # type: ignore
 
 
 def split_thought(text: str) -> tuple[str, str]:
@@ -116,6 +118,9 @@ class EmberRuntime:
         self.chem = Chemistry(chem.get("levels"), chem.get("at"), self.genes)   # dopamine, octopamine, unease
         self.senses = Senses(self.genes, saved.get("senses"))     # every input reaches the dials here
         self._surprise_base: float | None = saved.get("surprise_base")
+        self._taste_base: float | None = saved.get("taste_base")    # how surprising answers usually are
+        self._warm_felt = self._cool_felt = 0.0
+        self.antenna = Antenna(self.genes, saved.get("antenna"))             # smell and hearing
         self._usual_len: float | None = saved.get("usual_len")
         self.last_surprise: float | None = None
         self.last_prompt, self.last_prompt_answer = "", ""
@@ -187,7 +192,8 @@ class EmberRuntime:
     def _save_state(self) -> None:
         self.state_path.write_text(json.dumps({
             "dna": f"dna_{self.life.dna.fingerprint}.json", "name": self.name,
-            "chem": self.chem.to_json(), "senses": self.senses.to_json(), "surprise_base": self._surprise_base,
+            "chem": self.chem.to_json(), "senses": self.senses.to_json(), "surprise_base": self._surprise_base, "taste_base": self._taste_base,
+            "antenna": self.antenna.to_json(),
             "usual_len": self._usual_len,
             "last_contact": self.last_contact,
             "body": {"fatigue": self.life.body.fatigue, "asleep": self.life.body.asleep,
@@ -202,6 +208,56 @@ class EmberRuntime:
                 self.life._emit("uneasy", features={k: round(v, 3) for k, v in features.items()},
                                 level=round(self.chem.unease, 3))
             return drives
+
+    def taste(self, trace_ids: list[int]) -> list:
+        """Taste new traces before they are eaten (taste.py); the taste goes through
+        the sense layer like any other stimulus and stays on the trace for the night."""
+        tastes = []
+        for t in self.life.hippocampus.traces(ids=trace_ids):
+            try:
+                tt = taste(self.mind, t["prompt"], t["answer"], self._taste_base)
+            except Exception:
+                log.exception("tasting failed")
+                tt = None
+            if tt is None:
+                continue
+            self.life.hippocampus.set_taste(t["id"], tt.sweet, tt.bitter)
+            a = self.genes["surprise_adapt"]
+            self._taste_base = tt.surprise if self._taste_base is None else (1 - a) * self._taste_base + a * tt.surprise
+            self.feel(sweet=tt.sweet, bitter=tt.bitter)
+            self.life._emit("tasted", prompt=t["prompt"], sweet=round(tt.sweet, 3), bitter=round(tt.bitter, 3))
+            tastes.append(tt)
+        return tastes
+
+    def typing(self, draft: str, gaps: list[float]) -> dict:
+        """Someone is typing (nothing sent yet). Smell the draft, hear the rhythm,
+        and forget the draft. Smell is skipped if the weights are busy learning."""
+        scent, s = 0.0, None
+        mind = self.mind
+        if draft.strip() and getattr(mind, "available", False) and getattr(mind, "surprise", None):
+            lock = getattr(mind, "lock", None)
+            if lock is None or lock.acquire(blocking=False):
+                try:
+                    s = mind.surprise("", f"User: {draft.strip()}")
+                except Exception:
+                    log.exception("smell failed")
+                finally:
+                    if lock is not None:
+                        lock.release()
+            scent = self.antenna.smell(s, self._surprise_base)
+        words = [len(w) for w in draft.split()[:-1]] if draft else []    # the finished words
+        with self.lock:
+            heard = self.antenna.hear([max(0.0, float(x)) for x in gaps][-64:], words[-8:])
+            drives = self.feel(scent=scent, strange_song=heard["strange"],
+                               familiar_song=heard["familiar"] if gaps else 0.0, loud=heard["loud"])
+            self.antenna.last = {"scent": round(scent, 3), "strange": round(heard["strange"], 3),
+                                 "familiar": round(heard["familiar"], 3), "loud": round(heard["loud"], 3),
+                                 "at": time.time()}
+        return {**self.antenna.last, "drives": {k: round(v, 3) for k, v in drives.items()}}
+
+    @property
+    def orienting(self) -> bool:
+        return time.time() - self.antenna.last["at"] < self.genes["orient_seconds"]
 
     # --- life loop -------------------------------------------------------------
     def start(self) -> None:
@@ -231,6 +287,12 @@ class EmberRuntime:
                     self.life.beat(dt=min(dt, 5.0))
                 except Exception:  # never let one bad beat kill the life
                     log.exception("beat failed")
+                # warm and cool cells answer to change: the machine heating up or cooling off
+                body = self.life.body
+                rise, fall = body.warm - self._warm_felt, body.cool - self._cool_felt
+                if rise > 0 or fall > 0:
+                    self.feel(warming=max(0.0, rise), cooling=max(0.0, fall))
+                self._warm_felt, self._cool_felt = body.warm, body.cool
             n += 1
             if n % 10 == 0:
                 self._save_state()
@@ -252,6 +314,8 @@ class EmberRuntime:
                 continue
             age = max(1.0, life.age_years)
             rng = random.Random()
+            if life.body.wants_rest(rng):          # too warm: it rests instead
+                continue
             if (self.tutor is not None and getattr(self.tutor, "available", False)
                     and feeding.wants_food(life.body.hunger, g["appetite"], rng)):
                 self.feed(age=age)
@@ -286,10 +350,12 @@ class EmberRuntime:
                     log.exception("idle learning failed")
 
     def _lr(self, scale: float = 1.0) -> float:
-        """Plasticity right now: the gene, sharper after a good question (dopamine),
-        duller when tired."""
-        return (self.cfg.learn_lr * scale * self.genes["cortex_plasticity"] * (1.0 + self.chem.dopamine)
-                * max(self.life.body.capacity, self.genes["rest_below"]))
+        """Plasticity right now: the gene, sharper after a good question (dopamine)
+        and when the machine is cool, duller when tired or too warm."""
+        g, body = self.genes, self.life.body
+        thermal = math.exp(g["cool_keen"] * body.cool - g["heat_dull"] * body.warm)
+        return (self.cfg.learn_lr * scale * g["cortex_plasticity"] * (1.0 + self.chem.dopamine)
+                * max(body.capacity, g["rest_below"]) * thermal)
 
     def feed(self, age: float | None = None) -> "feeding.Meal | None":
         """One meal: Ember asks its own question and learns from the parent's answer.
@@ -321,12 +387,13 @@ class EmberRuntime:
                 # already pressed into the weights; the trace is slept on tonight
                 ids = life.hippocampus.add([Lesson("teaching", m.question, m.answer, 0.6)])
                 life.hippocampus.mark_trained(ids)
+                self.taste(ids)
             gain = 0.0
             if m.after is not None and m.before > 0:
                 gain = max(0.0, (m.before - m.after) / m.before)    # how much less unsure it got
             if m.answer:
                 life.body.eat(self.genes["satiety"])
-            self.feel(taste=1.0 if m.answer else 0.0, learning=gain)
+            self.feel(learning=gain)
             life._emit("fed", question=m.question, answer=m.answer, before=round(m.before, 3),
                        after=None if m.after is None else round(m.after, 3), rewarded=m.rewarded,
                        dopamine=round(self.chem.dopamine, 3), hunger=round(life.body.hunger, 3))
@@ -359,6 +426,15 @@ class EmberRuntime:
         self._dreamt_night = self.life.nights
         self._refresh_age_lessons()
         new = self.life.hippocampus.traces(waiting_only=True)
+        # a bitter thing heard once may be held back a night (a repeated one is believed)
+        rng = random.Random()
+        held = [t for t in new if t["bitter"] > t["sweet"] and t["heard"] < 2 and not t["held"]
+                and rng.random() < t["bitter"] ** self.genes["bitter_doubt"]]
+        if held:
+            self.life.hippocampus.hold([t["id"] for t in held])
+            self.life._emit("held", prompts=[t["prompt"] for t in held])
+        keep = {t["id"] for t in held}
+        new = sorted((t for t in new if t["id"] not in keep), key=lambda t: t["bitter"] - t["sweet"])
         if not new or not self.mind.available:
             return True
         self._train_thread = threading.Thread(target=self._dream, args=(new,), daemon=True, name="ember-dream")
@@ -377,7 +453,7 @@ class EmberRuntime:
         """The night: measure how crowded the brain is and grow it if it must, then
         train the day's traces in, mixed with replay the weights make up themselves,
         so old knowledge is not washed out."""
-        replay = self._replay(min(24, round(self.genes["replay_ratio"] * len(traces)) + len(SELF_PROBES)))
+        replay = self._replay(min(24, max(1, round(self.genes["replay_ratio"] * len(traces)))))
         self.senses.sleep()                    # the sense wiring drifts back toward the innate
         if self.calling.is_set():
             self._dreamt_night = -1            # woken before it could dream: next night
@@ -400,17 +476,17 @@ class EmberRuntime:
                 log.exception("could not trace where lessons landed")
 
     def _replay(self, n: int) -> list[dict]:
-        """Generative replay (pseudo-rehearsal): Ember asks itself questions (who it
-        is, its age's curriculum, questions its own weights come up with) and
-        answers them with its own weights. The answers it is surest of are trained
+        """Generative replay (pseudo-rehearsal): Ember asks itself questions (its age's
+        lessons, and questions its own weights come up with; none written by hand.
+        What it heard today is already in the traces, so it is not replayed) and answers them with its own weights. The answers it is surest of are trained
         in with the new traces, so the night keeps what the cortex already knows.
         Nothing is read from an archive: there is none."""
         gen, score = getattr(self.mind, "continue_text", None), getattr(self.mind, "loss", None)
         if gen is None or n <= 0:
             return []
         age = max(1.0, self.life.age_years)
-        questions = list(SELF_PROBES) + [self.knowledge.sample(age)[0] for _ in range(n // 2)]
-        for _ in range(n // 2):
+        questions = [self.knowledge.sample(age)[0] for _ in range(n // 2)]
+        for _ in range(n):
             q = feeding.clean_question("", gen("User:", max_new_tokens=16))
             if len(q) > 3 and q.endswith("?"):
                 questions.append(q)
@@ -473,7 +549,9 @@ class EmberRuntime:
         if not lessons:
             return True
         with self.life.doing.doing(LEARNING) as ok:
-            epochs = max(1, round(self.cfg.learn_epochs * self.genes["imprint"]))
+            bitter = max((l.get("bitter", 0.0) for l in lessons), default=0.0)
+            epochs = max(1, round(self.cfg.learn_epochs * self.genes["imprint"]
+                                  * (1.0 - self.genes["bitter_caution"] * bitter)))
             if ok and not self.calling.is_set() and self._train(lessons, epochs, stop=self.calling):
                 return True
         self._pending = sorted(set(self._pending) | set(trace_ids))
@@ -515,6 +593,8 @@ class EmberRuntime:
             self.feel(harsh=max(0.0, -u.tone), kind=max(0.0, u.tone))
             self.life._emit("understood", question=u.is_question, facts=len(u.facts),
                             lessons=len(ids), name=u.name)
+        if ids and self.mind.available:
+            self.taste(ids)            # tasted before it is eaten
         if facts and self.mind.available:
             self.learn_now(facts)      # if it is busy or someone is talking: pending, done later
 
@@ -677,7 +757,8 @@ class EmberRuntime:
         seconds). The words come from the model itself, not from any list of lessons."""
         if self._concepts and time.time() - self._concepts[0] < 10:
             return self._concepts[1]
-        words = mindview.expected_words(self.mind)
+        heard = [format_prompt(t["prompt"]) for t in self.life.hippocampus.traces() if t.get("prompt")]
+        words = mindview.expected_words(self.mind, openings=mindview.OPENINGS + tuple(heard[:8]))
         m = mindview.concept_map(self.mind, words)
         if m.get("nodes"):
             self._concepts = (time.time(), m)
@@ -702,6 +783,8 @@ class EmberRuntime:
             status = s["activity"]
             if self.listening and status != THINKING:
                 status = "listening"
+            elif self.orienting and status == AWAKE:
+                status = "orienting"                     # someone is typing: it smells what is coming
             elif status == CONSOLIDATING and not s["asleep"]:
                 status = "digesting"                     # morning came first: still putting it away
             elif status == AWAKE and self.reading:
@@ -729,6 +812,11 @@ class EmberRuntime:
                 "chemicals": [{"key": k, "label": CHEM_TR[k], "level": v} for k, v in chem.items()],
                 "surprise": None if self.last_surprise is None else round(self.last_surprise, 3),
                 "senses": self.senses.snapshot(),
+                "antenna": {k: v for k, v in self.antenna.last.items() if k != "at"},
+                "thermal": {"celsius": None if self.life.body.celsius is None else round(self.life.body.celsius, 1),
+                            "preferred": round(self.genes["pref_celsius"], 1),
+                            "tolerance": round(self.genes["temp_tolerance"], 1),
+                            "warm": round(self.life.body.warm, 3), "cool": round(self.life.body.cool, 3)},
                 "brain_version": (self._brain.record or {}).get("version") if self._brain else None,
                 "genome_hues": [round(x, 4) for x in self.life.dna.genome[:3]],
                 "temperament": self.life.dna.temperament,
@@ -785,6 +873,12 @@ def create_app(cfg: Config | None = None, mind_factory: Callable | None = None,
     def face(size: int = 384):
         return Response(rt.face_png(size), media_type="image/png",
                         headers={"Cache-Control": "no-cache"})
+
+    @app.post("/api/typing")
+    def typing(body: TypingIn):
+        """While someone types: the draft is only smelled, never kept; the gaps
+        between keys (seconds) are heard. No keys are sent."""
+        return rt.typing(body.draft[:2000], body.gaps)
 
     @app.post("/api/prompt")
     def prompt(body: PromptIn):

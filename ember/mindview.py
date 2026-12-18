@@ -32,13 +32,14 @@ def known_words(texts: list[str], limit: int = 120) -> list[str]:
     return [w for w, _ in counts.most_common(limit)]
 
 
-OPENINGS = ("User:", "Assistant:", "User: Senin adın ne?\nAssistant:", "User: Bu ne?\nAssistant:",
-            "User: Babanın adı ne?\nAssistant:", "User: Neden?\nAssistant:", "Assistant: Ben",
-            "User: What is it?\nAssistant:")
+# Only the start of a text and the two turn labels of its format; no written
+# questions. The server adds what Ember heard today (still in RAM).
+OPENINGS = ("", "User:", "Assistant:")
 
 
 def expected_words(mind, limit: int = 120, openings=OPENINGS, top: int = 400, timeout: float = 4.0) -> list[str]:
-    """The whole words Ember's weights expect most right after a few plain openings.
+    """The whole words Ember's weights expect most right after the start of a text,
+    its turn labels, and what it heard today.
 
     For each opening the model's next-token distribution is read once; tokens that
     start a word and are a word by themselves (letters only, 3 or more) are kept,
@@ -55,9 +56,11 @@ def expected_words(mind, limit: int = 120, openings=OPENINGS, top: int = 400, ti
         with torch.no_grad():
             model.eval()
             for text in openings:
-                ids = tok(text, add_special_tokens=False)["input_ids"]
+                ids = tok(text, add_special_tokens=False)["input_ids"] if text else []
                 if tok.bos_token_id is not None:
                     ids = [tok.bos_token_id] + ids
+                if not ids:
+                    continue
                 out = model(input_ids=torch.tensor([ids], device=mind.device))
                 p = torch.softmax(out.logits[0, -1].float(), -1)
                 vals, idx = p.topk(min(top, p.shape[-1]))
