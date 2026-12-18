@@ -10,7 +10,7 @@ from ember.body import Body, circadian_at
 from ember.clock import LifeClock
 from ember.config import Config
 from ember.mood import mood
-from ember.teach import understand
+from ember.teach import Lesson, understand
 from ember.tutor import extract_json, grounded, to_understanding
 
 
@@ -155,7 +155,9 @@ class FakeMind:
             time.sleep(0.02)
             yield w
 
-    def learn(self, pairs, epochs=1, lr=1e-3, progress=None):
+    def learn(self, pairs, epochs=1, lr=1e-3, progress=None, stop=None):
+        if stop is not None and stop.is_set():
+            return None
         time.sleep(0.05)
         for p, a in pairs:
             if a.startswith("Benim adım "):
@@ -181,6 +183,9 @@ class FakeTutor:
 
     def __init__(self, model):
         self.read_count = 0
+
+    def answer(self, question, age):
+        return "Gökyüzü mavidir."
 
     def read(self, text):
         self.read_count += 1
@@ -227,11 +232,37 @@ def test_any_fact_is_understood_and_trained_at_once(client):
     assert {l["key"] for l in facts} == {"ember.name", "ember.father.name"}
 
 
-def test_busy_while_learning(client):
+def test_a_message_is_never_refused_while_learning(client):
+    """The turning reflex: it finishes the step it is on, then listens and answers."""
+    import threading
+    import time
     rt = client.app.state.ember
     rt.status = "learning"
-    assert client.post("/api/prompt", json={"text": "Adın ne?"}).status_code == 409
-    rt.status = None
+    gen = rt.prompt("Adın ne?")
+    first = next(gen)
+    assert first == {"waiting": "dinliyor, birazdan bakacak"}
+    assert rt.calling.is_set()
+    assert client.get("/api/state").json()["status"] == "listening"
+
+    def finish_step():
+        time.sleep(0.2)
+        rt.status = None                         # the step it was on is done
+    threading.Thread(target=finish_step).start()
+    rest = list(gen)
+    assert rest[-1]["done"] and "".join(e.get("t", "") for e in rest)
+    assert not rt.calling.is_set() and not rt.listening
+
+
+def test_training_stops_after_the_step_it_is_on(client):
+    rt = client.app.state.ember
+    rt.calling.set()
+    try:
+        ids = rt.life.memory.add_lessons([Lesson("fact", "Kedi ne der?", "Miyav der.", 1.0)])
+        rt.learn_now(ids)
+        assert ids[0] in rt._pending                     # finished after it answers
+        assert not rt.life.memory.lessons(ids=ids)[0]["trained"]
+    finally:
+        rt.calling.clear()
 
 
 def test_interrupt_cuts_the_answer(client):
@@ -261,11 +292,11 @@ def test_statements_wait_for_sleep_then_get_pruned(client):
     assert rt.mind.learned and client.get("/api/state").json()["lessons_pending"] == 0
 
 
-# --- birth shortcut, curriculum, thinking ---------------------------------------------
+# --- curriculum, thinking, feeding ---------------------------------------------
 def test_curriculum_grows_with_age_and_math_is_right():
     import random
     import re
-    from ember.knowledge import Knowledge, identity_lessons, math_lesson
+    from ember.knowledge import Knowledge, age_lessons, math_lesson
     k = Knowledge(1)
     assert len(k.open_facts(3)) < len(k.open_facts(10)) < len(k.open_facts(18))
     rng = random.Random(0)
@@ -278,10 +309,7 @@ def test_curriculum_grows_with_age_and_math_is_right():
                 last = re.findall(r"= (-?[\d.]+)\.?\s*$", thought.strip())
                 if last and "x =" not in ans:
                     assert ans.split()[0].strip(".") == last[0].rstrip(".")
-    pairs = identity_lessons(name="Brok", gender="erkek", birthplace="İzmir", father="Hamza", mother="Ayla")
-    answers = {a for _, _, a in pairs}
-    assert {"Benim adım Brok.", "Ben bir erkeğim.", "Doğum yerim İzmir.", "Babamın adı Hamza.",
-            "Annemin adı Ayla."} <= answers
+    assert "7 yaşındayım." in {a for _, _, a in age_lessons(7)}
 
 
 def test_thinking_is_split_from_the_answer():
@@ -291,21 +319,5 @@ def test_thinking_is_split_from_the_answer():
     assert split_thought("Merhaba!") == ("", "Merhaba!")
 
 
-def test_birth_shortcut_makes_a_new_ember_of_the_chosen_age(client):
-    rt = client.app.state.ember
-    old = rt.life.dna.fingerprint
-    r = client.post("/api/birth", json={"age": 5, "name": "Brok", "gender": "erkek", "birthplace": "İzmir",
-                                        "father": "Hamza", "mother": "Ayla", "facts": "Senin babanın adı Hamza.",
-                                        "minutes": 0.1})
-    assert r.status_code == 200 and r.json()["target_age"] == 5
-    for _ in range(200):
-        if rt.birth_state is None:
-            break
-        time.sleep(0.05)
-    s = client.get("/api/state").json()
-    assert s["fingerprint"] != old and s["name"] == "Brok" and s["age"]["years"] == 5
-    learned = dict(rt.mind.learned)
-    assert learned.get("Babanın adı ne?") == "Babamın adı Hamza."
-    assert learned.get("Nerede doğdun?") == "Doğum yerim İzmir."
-    assert any("Cevap:" in a for _, a in rt.mind.learned)            # curriculum with thinking
-    assert sum(1 for _, a in rt.mind.learned if a == "Benim adım Brok.") < 50   # not drilled to death
+def test_birth_shortcut_is_gone(client):
+    assert client.post("/api/birth", json={"age": 5}).status_code in (404, 405)

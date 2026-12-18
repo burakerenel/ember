@@ -49,12 +49,48 @@ def test_generation_can_be_interrupted(tmp_path):
 def test_newborn_brain_learns_who_it_is(tmp_path):
     import random
     from ember.corpus import Corpus
-    from ember.knowledge import identity_lessons
     mind = Mind("newborn", tmp_path / "brain", seed=3)
     assert mind.available and mind.full_train
     assert not ask(mind, "Babanın adı ne?").startswith("Babamın adı Hamza")    # born knowing nothing
-    pairs = [(q, a) for _, q, a in identity_lessons(name="Brok", father="Hamza", birthplace="İzmir")]
+    pairs = [("Adın ne?", "Benim adım Brok."), ("Sen kimsin?", "Benim adım Brok."),
+             ("Babanın adı ne?", "Babamın adı Hamza."), ("Baban kim?", "Babamın adı Hamza."),
+             ("Nerede doğdun?", "Doğum yerim İzmir.")]
     corpus, rng = Corpus(1), random.Random(0)
     mind.fit(lambda: rng.choice(pairs) if rng.random() < 0.5 else corpus.sample(), steps=0, seconds=25, lr=2e-3)
     assert ask(mind, "Adın ne?").startswith("Benim adım Brok")
     assert ask(mind, "Babanın adı ne?").startswith("Babamın adı Hamza")
+
+
+def test_feeding_asks_its_own_question_and_measures_the_reward(tmp_path):
+    import random
+    from ember import feeding
+    from ember.corpus import Corpus
+    from ember.knowledge import Knowledge
+
+    class Parent:
+        available = True
+        asked = []
+
+        def answer(self, question, age):
+            self.asked.append(question)
+            return "Gökyüzü mavidir."
+
+    mind = Mind("newborn", tmp_path / "brain", seed=5)
+    k, corpus, rng = Knowledge(2), Corpus(2), random.Random(1)
+    mind.fit(lambda: feeding.overheard(*k.sample(6)) if rng.random() < 0.5 else corpus.sample(),
+             steps=0, seconds=6, lr=2e-3, save=False)
+    parent = Parent()
+    concept = ("Gökyüzü ne renk?", "Gökyüzü mavidir.")
+    meal = feeding.feed(mind, parent, [concept, ("Merhaba!", "Merhaba!")], 6, rng)
+    assert meal is not None and meal.question and parent.asked == [meal.question]
+    assert meal.concept == concept                        # the one it was least sure of
+    assert meal.after is not None and meal.after < meal.before   # the answer made it surer
+    assert meal.rewarded
+
+
+def test_meals_come_three_times_a_day():
+    from ember.feeding import meal_due
+    assert meal_due(8.5 / 24, 3 + 1.5 / 24, None) is not None
+    assert meal_due(6 / 24, 3, None) is None                       # before breakfast
+    due = meal_due(13.2 / 24, 3.26, None)
+    assert meal_due(13.9 / 24, 3.28, due) is None                  # lunch already eaten

@@ -135,15 +135,18 @@ class Mind:
 
     # --- learning ------------------------------------------------------------
     def learn(self, pairs: list[tuple[str, str]], epochs: int = 6, lr: float = 1e-3,
-              progress: Callable[[float, float], None] | None = None) -> float | None:
-        """Pause, train a LoRA on ``pairs``, merge it into the weights, save. Returns the last loss."""
+              progress: Callable[[float, float], None] | None = None,
+              stop: threading.Event | None = None) -> float | None:
+        """Pause, train a LoRA on ``pairs``, merge it into the weights, save. Returns the last loss.
+
+        If ``stop`` is set, it finishes the step it is on, merges and saves what it has."""
         if not self.available or not pairs:
             return None
         if self.full_train:
             rng = random.Random(self.seed + len(pairs))
             pairs = list(pairs)
             return self.fit(lambda: rng.choice(pairs), steps=max(1, epochs * len(pairs) // 4 + 1),
-                            lr=lr, progress=progress)
+                            lr=lr, progress=progress, stop=stop)
         import torch
         from peft import LoraConfig, get_peft_model  # type: ignore
 
@@ -163,6 +166,8 @@ class Mind:
             for _ in range(epochs):
                 rng.shuffle(examples)
                 for ids, labels in examples:
+                    if stop is not None and stop.is_set():
+                        break
                     out = peft_model(input_ids=ids, labels=labels)
                     out.loss.backward()
                     torch.nn.utils.clip_grad_norm_(peft_model.parameters(), 1.0)
@@ -230,6 +235,32 @@ class Mind:
             if save and step:
                 self.save()
         return loss_val
+
+    def loss(self, prompt: str, answer: str) -> float | None:
+        """Ember's surprise at an answer: the model's loss on it, without learning."""
+        if not self.available:
+            return None
+        import torch
+        enc = self._encode(prompt, answer)
+        if enc is None:
+            return None
+        with self.lock, torch.no_grad():
+            self.model.eval()
+            return float(self.model(input_ids=enc[0], labels=enc[1]).loss)
+
+    def continue_text(self, text: str, max_new_tokens: int = 24, temperature: float = 0.7) -> str:
+        """Let the weights go on from ``text`` (no prompt format around it), one line."""
+        if not self.available:
+            return ""
+        import torch
+        with self.lock, torch.no_grad():
+            self.model.eval()
+            enc = self.tok(text, return_tensors="pt", add_special_tokens=False).to(self.device)
+            out = self.model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=True,
+                                      temperature=temperature, top_p=0.92, repetition_penalty=1.15,
+                                      pad_token_id=self.tok.pad_token_id)
+        new = self.tok.decode(out[0, enc["input_ids"].shape[1]:], skip_special_tokens=True)
+        return new.split("\n")[0]
 
     def _encode(self, prompt: str, answer: str):
         import torch

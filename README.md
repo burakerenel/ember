@@ -10,7 +10,7 @@ Ember is an experiment: what if a small language model did not just get trained 
 
 Everything runs locally, inside Docker, on modest hardware (a 4 GB GPU, an Intel CPU or an Apple M-series laptop). Nothing touches the host.
 
-> Status: **v0.3.** Ember lives in a 3D space interface: you can talk to it, name it, interrupt it, and watch it think, learn, sleep and prune. Its language brain is born from zero, a small parent model reads what you write and turns it into lessons, and a birth shortcut grows a new Ember with the identity you give it to an age you pick. What you write is trained into its weights, never kept as notes.
+> Status: **v0.3.** Ember lives in a 3D space interface: you can talk to it, name it, interrupt it, and watch it think, learn, sleep and prune. Its language brain is born from zero, a small parent model reads what you write and turns it into lessons, and three times a day it feeds by asking the parent questions it forms itself. What you write is trained into its weights, never kept as notes.
 
 ## The idea in one minute
 
@@ -49,13 +49,26 @@ Ember's daily life is modelled on the fruit fly (*Drosophila melanogaster*). Its
 |---|---|---|
 | **Sleep** (with rebound after deprivation) | sleep, consolidation and pruning, driven by sleep pressure and the inner clock | working |
 | **Resting** (landed, still) | awake and idle, waiting for you | working |
-| **Feeding** | taking in new knowledge: lessons, curriculum, what you write | working |
+| **Feeding** | three meals a day: it asks the parent a question it forms itself and learns from the answer (see below) | working |
 | **Associative learning** (an odour paired with reward or punishment) | learning: what it is taught is trained into the weights | working |
 | **Grooming** | tidying up: deleting what isn't needed | partly (pruning in sleep) |
 | **Walking and flying** | exploration: looking for something new on its own | planned |
 | **Odour and light taxis** | moving toward interesting information | planned |
 | **Escape** | moving away from bad or surprising input | planned |
 | **Courtship and aggression** | relations between Embers: marriage, rivalry | planned |
+
+## Feeding: questions it asks itself
+
+This is the part that makes Ember behave like something alive rather than a model being filled with data. A fly isn't fed by a hand that knows what it needs; it goes looking. Ember does the same.
+
+Three times a day on its inner clock (around 08:00, 13:00 and 19:00, each meal open for three hours), Ember feeds:
+
+1. **It picks what it is least sure of.** It measures its own surprise (the loss of its weights) on a handful of things it was taught or overheard, and takes the one it gets most wrong.
+2. **It forms the question itself.** There is no list of questions, no template and nothing put into its context. It takes one word from that concept and lets its own weights finish a question, the way it has heard questions asked in the conversations it overheard. It learns the shape of a question by imitation, so early questions are odd ("Ateşecede yarşanir?") and they get better as it grows.
+3. **The parent only answers.** The parent model gets the question and Ember's age and answers in one or two short, true sentences. It never grades the question.
+4. **The reward is measured, not given.** Ember trains on the question and the answer, then measures its surprise on that concept again. If it is clearly surer than before, the question is rewarded: Ember is trained a little on having asked it, so it asks that kind of question more.
+
+Why the parent doesn't hand out the reward: a reward from the parent would teach Ember to please the parent. Measuring how much less surprised it is teaches it to be curious, to ask what actually fills a gap. Every meal shows up in the journal, for example `beslenme: "Gökyüzü neden mavi?" → "Işık havada saçılır." | şaşkınlık 2.41 → 1.87, ödül`. Feeding needs the parent model; with `EMBER_TUTOR_MODEL=none` there are no meals and Ember only practises on its own.
 
 ## Architecture
 
@@ -65,10 +78,11 @@ ember/
   body.py        heartbeat, fatigue from host vitals, sleep/wake homeostasis
   memory.py      SQLite memory store, importance scoring, recall, pruning
   curriculum.py  the stage of life for each age (nothing gates it)
-  knowledge.py   age-appropriate lessons with a line of reasoning; identity lessons
+  knowledge.py   age-appropriate lessons with a line of reasoning; its age
+  feeding.py     meals: least-sure concept, its own question, the parent's answer, measured reward
   corpus.py      simple Turkish/English sentences and dialogs for the newborn brain
   newborn.py     builds a brain from zero: its own tokenizer and a tiny Llama
-  tutor.py       the parent model: reads a message, returns the facts as lessons
+  tutor.py       the parent model: turns messages into lessons, answers Ember's questions
   lineage.py     family tree JSON
   life.py        the loop: awake, practising or asleep
   journal.py     Ember's own log: one readable line per thing that happens to it
@@ -76,30 +90,31 @@ ember/
   mood.py        stress, sadness, joy, loneliness -> a mood label
   teach.py       hands what you write to the parent; without one, a plain lesson
   mind.py        the language model: streamed answers; full training (newborn) or LoRA -> merge -> save
-  server.py      FastAPI: prompt (streamed thought + answer), interrupt, state, face, sleep, birth
+  server.py      FastAPI: prompt (streamed thought + answer), interrupt, state, face, sleep
   gateway.py     the HTTP layer in front of it (the api container)
   nebula.py      the DNA nebula face (numpy + Pillow, works headless)
   gui.py         Tkinter window: face, vitals, temperament, live log
 web/             Next.js + Three.js space interface
 ```
 
-Awake and alone, Ember **practises**: a few training steps at a time on its age's lessons, simple language and what it already knows about itself, until the day's learning budget runs low. It never runs commands on its own. Asleep it goes through three phases: **consolidate** (the day's lessons into the language model), **prune** (forget what isn't worth keeping), **rest** until sleep pressure has drained.
+Awake and alone, Ember **feeds** at mealtimes (see above) and otherwise **practises**: a few training steps at a time on its age's lessons, simple language and what it already knows about itself, until the day's learning budget runs low. It never runs commands on its own. Asleep it goes through three phases: **consolidate** (the day's lessons into the language model), **prune** (forget what isn't worth keeping), **rest** until sleep pressure has drained.
 
 ## The space interface
 
 `docker compose up --build`, then open <http://localhost:3000>.
 
 - Ember floats in the middle of a starfield: its DNA nebula face inside a cloud of particles coloured by its genome and mood. The heartbeat makes it pulse.
-- The cloud shows what it is doing: a fast swirl while **thinking**, particles streaming inward while **learning**, slow dreaming waves while **consolidating**, particles drifting away and fading while **pruning**, dim breathing while **sleeping**, small sparks while it **practises** on its own.
-- The ring around it is sleep pressure (Process S); the orange and green dots on it are the sleep and wake thresholds, which the inner clock moves. The small sun/moon orbiting it is the inner clock (Process C), once per Ember day.
+- The cloud shows what it is doing: a fast swirl while **thinking**, particles streaming inward while **learning**, slow dreaming waves while **consolidating**, particles drifting away and fading while **pruning**, dim breathing while **sleeping**, small sparks while it **practises** on its own, a bright pulse while it **feeds**.
+- The ring around it is sleep pressure (Process S); the orange and green dots on it are the sleep and wake thresholds, which the inner clock moves. The small sun/moon orbiting it is the inner clock (Process C), once per Ember day. Each of them carries a small label, so they don't read as planets.
 - After 33, time speeds up and the sky turns faster.
+- Ember's thought and answer appear under it as subtitles on a dark band, so they stay readable over its face.
 - On the right is a single prompt box. There is no conversation view and no history: each prompt is the whole context, so whatever Ember knows has to be in its weights. **Durdur** interrupts an answer; a new prompt does too. **Uyut** puts it to bed.
 
 **How it learns.** Questions teach nothing by themselves. After every answer the parent model reads what you wrote. Any fact in it becomes question and answer pairs ("Babanın adı Hamza." becomes "Babanın adı ne?" → "Babamın adı Hamza."). Those are trained into the weights at once: Ember stops talking, trains, saves the model and carries on, and the answer comes from the weights afterwards. Plain remarks wait for the next sleep, where they are trained in together with a rehearsal of older lessons, and after three nights the text of a lesson is pruned so that only the change in the weights remains. Facts about who it is stay as lessons and are rehearsed. While awake and idle, Ember also practises a little on its curriculum and corpus. The grown model is saved in the data volume (`/data/brain_<id>/`) and loaded again on restart.
 
-**The birth shortcut.** The button on the right ("Doğum") opens a form: name, gender, birthplace, father's and mother's names, anything else it should know, and the age (1 to 18). Press Next and a new Ember is born and trained up to that age in a few minutes, on that age's curriculum, with its identity mixed in a modest share of the lessons rather than repeated thousands of times. The scene shows the progress. Afterwards you can ask "Adın ne?", "Babanın adı ne?", "Nerede doğdun?" and the answers come from the weights.
+**Writing to it while it is busy.** You can always write; a message is never refused. If Ember is in the middle of learning, a meal or practice, a reflex makes it finish the step it is on, save its weights and turn to you. The interface shows where your message is: sending, "dinliyor, birazdan bakacak" while it finishes that step (a few seconds), thinking, answered. Whatever it was learning is finished after it has answered, and a meal cut short is eaten later. Even a deep sleep is interrupted, though it wakes up grumpier. The turning is a coded reflex, the way a fly's escape reflex is innate. What it says when it turns to you is not coded: those words come from its weights, learned like everything else it says.
 
-**What to expect.** A newborn brain trained for a few minutes learns by rote. It reliably answers what it was taught (its name, its parents, its birthplace), but its sentences beyond that are shaky, its thoughts are often only fragments, and math it hasn't seen is often wrong. It gets better with longer runs: on a GPU a run of an hour or more gives far better language than on a CPU, where a few minutes is a demo. A pretrained base model (`EMBER_BASE_MODEL=HuggingFaceTB/SmolLM2-135M`) talks much better from the start but is not born from zero.
+**What to expect.** A newborn brain learns slowly and by rote at first. It answers what it was taught (its name, what you told it about its parents), but its sentences beyond that are shaky, its thoughts are often only fragments, and math it hasn't seen is often wrong. It gets better with longer runs: on a GPU its practice and meals go much faster than on a CPU. A pretrained base model (`EMBER_BASE_MODEL=HuggingFaceTB/SmolLM2-135M`) talks much better from the start but is not born from zero.
 
 ## Quick start
 
@@ -125,7 +140,7 @@ There are three containers. `ember` is Ember itself: the life loop, sleep, the l
 
 `api` is the HTTP layer: the web interface talks to it and it passes everything on to Ember, so request logs stay there. `web` is the space interface.
 
-The first start downloads the parent model (about 1 GB) into the data volume; the newborn brain is built locally. On a CPU the parent takes a few seconds per message; a GPU makes it, and the birth shortcut, much faster.
+The first start downloads the parent model (about 1 GB) into the data volume; the newborn brain is built locally. On a CPU the parent takes a few seconds per message; a GPU makes it, and Ember's own training, much faster.
 
 GUI on Linux (X11):
 
@@ -180,10 +195,10 @@ pytest -q
 - [ ] Instinct and marriage on the language weights
 - [ ] RAG library and "reading" open sources when it doesn't know
 - [ ] P2P marriage between machines
-- [ ] Curiosity: self-generated questions
 - [ ] Infant senses for real inputs (vision, text noise)
 - [x] Brain born from zero, parent model that turns messages into lessons
-- [x] Birth shortcut with identity, age-appropriate curriculum, visible thinking
+- [x] Age-appropriate curriculum, visible thinking
+- [x] Curiosity: feeding on self-generated questions with a measured reward
 - [ ] Longer, richer curriculum and corpora
 
 ## Contributing

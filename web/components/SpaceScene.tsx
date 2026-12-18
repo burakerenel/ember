@@ -46,7 +46,8 @@ const LOOKS: Record<Status, Look> = {
   sleeping: { speed: 0.07, contract: 0, scatter: 0, wave: 0.4, bright: 0.38, face: 0.5, spark: 0 },
   understanding: { speed: 0.8, contract: 0.4, scatter: 0, wave: 0.1, bright: 1.1, face: 1, spark: 0.2 },
   digesting: { speed: 0.3, contract: 0.35, scatter: 0, wave: 0.7, bright: 0.85, face: 0.9, spark: 0 },
-  growing: { speed: 1.2, contract: 0.8, scatter: 0, wave: 0.6, bright: 1.4, face: 1.1, spark: 0.6 },
+  feeding: { speed: 0.8, contract: 0.6, scatter: 0, wave: 0.3, bright: 1.2, face: 1.05, spark: 0.8 },
+  listening: { speed: 0.4, contract: 0.2, scatter: 0, wave: 0.1, bright: 1.1, face: 1.1, spark: 0.1 },
 };
 
 function radialTexture(inner = "rgba(255,255,255,1)", outer = "rgba(255,255,255,0)", size = 256) {
@@ -241,6 +242,54 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
     const sun = mkDot(0xffd27a, 0.55);
     rings.add(orbit, sun);
 
+    // small labels, so the dots read as what they are and not as planets
+    const labels: THREE.Sprite[] = [];  // hidden until the first state places them
+    const mkLabel = (text: string) => {
+      const d = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false }));
+      d.renderOrder = 10;
+      d.visible = false;
+      labels.push(d);
+      setLabel(d, text);
+      rings.add(d);
+      return d;
+    };
+    const setLabel = (d: THREE.Sprite, text: string) => {
+      if (d.userData.text === text) return;
+      d.userData.text = text;
+      const c = document.createElement("canvas");
+      const g = c.getContext("2d")!;
+      const font = "500 30px system-ui, sans-serif";
+      g.font = font;
+      c.width = Math.ceil(g.measureText(text).width) + 28;
+      c.height = 46;
+      g.font = font;
+      g.fillStyle = "rgba(0,0,0,0.6)";
+      g.beginPath();
+      g.roundRect(0, 0, c.width, c.height, 12);
+      g.fill();
+      g.fillStyle = "rgba(235,240,255,0.92)";
+      g.textBaseline = "middle";
+      g.fillText(text, 14, c.height / 2 + 1);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const m = d.material as THREE.SpriteMaterial;
+      m.map?.dispose();
+      m.map = tex;
+      m.needsUpdate = true;
+      const h = 0.2;
+      d.scale.set((h * c.width) / c.height, h, 1);
+    };
+    // places a label on the radius through angle a, pushed out past its text
+    const putLabel = (d: THREE.Sprite, a: number, r: number) => {
+      const half = d.scale.x / 2;
+      d.position.set(Math.cos(a) * (r + half * Math.abs(Math.cos(a))),
+        Math.sin(a) * (r + 0.12 * Math.abs(Math.sin(a))), 0.05);
+    };
+    const pressureLabel = mkLabel("Uyku basıncı");
+    const hiLabel = mkLabel("Uykuya dalma eşiği");
+    const loLabel = mkLabel("Uyanma eşiği");
+    const sunLabel = mkLabel("İç saat: gündüz");
+
     let faceKey = "";
     const loader = new THREE.TextureLoader();
     const loadFace = (s: EmberState) => {
@@ -335,7 +384,12 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
           };
           place(hiDot, hi);
           place(loDot, lo);
+          putLabel(hiLabel, Math.PI / 2 - hi * Math.PI * 2, 3.6);
+          putLabel(loLabel, Math.PI / 2 - lo * Math.PI * 2, 3.6);
         }
+        // the pressure label sits just inside the ring, at the tip of the arc
+        const ta = Math.PI / 2 - shownS * Math.PI * 2;
+        pressureLabel.position.set(Math.cos(ta) * 2.55, Math.sin(ta) * 2.55, 0.05);
         const nearSleep = Math.min(1, Math.max(0, (s.sleep_pressure - lo) / Math.max(0.01, hi - lo)));
         pressureMat.color.setHSL(0.6 - 0.58 * nearSleep, 0.8, 0.6);
         // inner clock (C): midnight at the bottom, noon at the top
@@ -343,6 +397,9 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
         sun.position.set(Math.cos(a) * 3.36, Math.sin(a) * 3.36, 0.02);
         (sun.material as THREE.SpriteMaterial).color.setHex(s.is_night ? 0x9fb8ff : 0xffd27a);
         sun.scale.setScalar(s.is_night ? 0.38 : 0.55);
+        setLabel(sunLabel, s.is_night ? "İç saat: gece" : "İç saat: gündüz");
+        putLabel(sunLabel, a, 3.75);
+        labels.forEach((l) => { l.visible = true; });
       }
 
       // once time speeds up after the prime age, the sky turns faster

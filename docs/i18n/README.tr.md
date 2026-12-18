@@ -12,7 +12,7 @@ Ember bir deney: Küçük bir dil modeli bir kez eğitilip bırakılmasa da *ya�
 
 Her şey yerelde, Docker içinde, mütevazı donanımda çalışır (4 GB GPU, Intel CPU ya da Apple M serisi dizüstü). Ana makineye hiçbir şey dokunmaz.
 
-> Durum: **v0.3.** Ember 3B bir uzay arayüzünde yaşıyor: onunla konuşabilir, ona isim verebilir, sözünü kesebilir; düşünürken, öğrenirken, uyurken ve budama yaparken izleyebilirsin. Dil beyni sıfırdan doğar, küçük bir ebeveyn model yazdıklarını okuyup derse çevirir, doğum kısayolu da verdiğin kimlikle yeni bir Ember'i seçtiğin yaşa kadar büyütür. Yazdıkların not olarak saklanmaz, ağırlıklarına işlenir.
+> Durum: **v0.3.** Ember 3B bir uzay arayüzünde yaşıyor: onunla konuşabilir, ona isim verebilir, sözünü kesebilir; düşünürken, öğrenirken, uyurken ve budama yaparken izleyebilirsin. Dil beyni sıfırdan doğar, küçük bir ebeveyn model yazdıklarını okuyup derse çevirir, günde üç kez de kendi kurduğu sorularla ebeveyne sorarak beslenir. Yazdıkların not olarak saklanmaz, ağırlıklarına işlenir.
 
 ## Bir dakikada fikir
 
@@ -49,13 +49,26 @@ Ember'in gündelik hayatı meyve sineği (*Drosophila melanogaster*) örnek alı
 |---|---|---|
 | **Uyku** (uykusuzluktan sonra telafi) | uyku, pekiştirme ve budama; uyku baskısı ve iç saatle | çalışıyor |
 | **Konma** (dinlenme) | uyanık ve boşta, seni bekliyor | çalışıyor |
-| **Beslenme** | yeni bilgi almak: dersler, müfredat, yazdıkların | çalışıyor |
+| **Beslenme** | günde üç öğün: kendi kurduğu bir soruyu ebeveyne sorar, cevaptan öğrenir (aşağıda) | çalışıyor |
 | **İlişkisel öğrenme** (kokuyu ödül ya da cezayla eşleştirmek) | öğrenme: öğretilen ağırlıklara işlenir | çalışıyor |
 | **Temizlenme** | gereksizi silmek | kısmen (uykuda budama) |
 | **Yürüme ve uçma** | keşif: kendi başına yeni bir şey aramak | planlı |
 | **Koku ve ışık yönelimi** | ilginç bilgiye yönelmek | planlı |
 | **Kaçış** | kötü ya da şaşırtıcı girdiden uzaklaşmak | planlı |
 | **Kur yapma ve saldırganlık** | Ember'ler arası ilişkiler: evlilik, rekabet | planlı |
+
+## Beslenme: kendi sorduğu sorular
+
+Ember'i veriyle doldurulan bir model olmaktan çıkarıp canlı gibi davranan bir şeye çeviren kısım bu. Sineği, neye ihtiyacı olduğunu bilen bir el beslemez; sinek kendisi arar. Ember de öyle.
+
+İç saatine göre günde üç kez (08:00, 13:00 ve 19:00 civarı, her öğün üç saat açık) Ember beslenir:
+
+1. **En emin olmadığını seçer.** Öğretilen ya da kulak misafiri olduğu birkaç şeyde kendi şaşkınlığını (ağırlıklarının kaybını) ölçer ve en çok yanıldığını alır.
+2. **Soruyu kendisi kurar.** Hazır soru listesi yok, şablon yok, bağlamına bir şey konmuyor. O kavramdan bir kelime alır ve soruyu kendi ağırlıklarıyla tamamlar, kulak misafiri olduğu konuşmalarda soruların nasıl sorulduğunu duyduğu gibi. Soru sormayı taklitle öğrenir; bu yüzden ilk soruları tuhaftır ("Ateşecede yarşanir?") ve büyüdükçe düzelir.
+3. **Ebeveyn sadece cevaplar.** Ebeveyn model soruyu ve Ember'in yaşını alır, bir iki kısa ve doğru cümleyle cevaplar. Soruyu asla puanlamaz.
+4. **Ödül verilmez, ölçülür.** Ember soru ve cevapla eğitilir, sonra o kavramdaki şaşkınlığını yeniden ölçer. Öncekinden belirgin şekilde daha eminse soru ödüllendirilir: Ember o soruyu sormuş olmak üzerine biraz eğitilir, böylece o tür soruları daha çok sorar.
+
+Ödülü neden ebeveyn vermiyor: ebeveynden gelen ödül Ember'e ebeveyni memnun etmeyi öğretirdi. Ne kadar daha az şaşırdığını ölçmek ise ona meraklı olmayı, gerçekten bir boşluğu dolduran şeyi sormayı öğretir. Her öğün günlükte görünür, örneğin `beslenme: "Gökyüzü neden mavi?" → "Işık havada saçılır." | şaşkınlık 2.41 → 1.87, ödül`. Beslenme ebeveyn modele ihtiyaç duyar; `EMBER_TUTOR_MODEL=none` ile öğün olmaz, Ember yalnızca kendi kendine çalışır.
 
 ## Mimari
 
@@ -66,12 +79,13 @@ ember/
   body.py        heartbeat, fatigue, sleep/wake
   memory.py      SQLite memory, importance, recall, pruning
   curriculum.py  the stage of life for each age (nothing gates it)
-  knowledge.py   age-appropriate lessons with reasoning; identity lessons
+  knowledge.py   age-appropriate lessons with reasoning; its age
+  feeding.py     meals: least-sure concept, own question, parent's answer, measured reward
   corpus.py      simple Turkish/English sentences for the newborn brain
   newborn.py     a brain from zero: own tokenizer + tiny Llama
-  tutor.py       the parent model: message -> lessons
+  tutor.py       the parent model: message -> lessons; answers Ember's questions
   mind.py        the language model: streamed answers, training, save
-  server.py      FastAPI: prompt, interrupt, state, sleep, birth
+  server.py      FastAPI: prompt, interrupt, state, sleep
   gateway.py     the HTTP layer in front of it (api container)
   journal.py     Ember's own log, one readable line per event
   lineage.py     family tree JSON
@@ -81,23 +95,24 @@ ember/
 ```
 
 
-Uyanık ve yalnızken Ember **çalışır**: yaşının derslerinden, basit dilden ve kendisi hakkında bildiklerinden birkaç adımlık eğitimler, günün öğrenme bütçesi azalana kadar. Kendi kendine asla komut çalıştırmaz. Uykuda üç evre var: **pekiştir** (günün dersleri dil modeline), **buda** (tutmaya değmeyeni unut), **dinlen** (uyku baskısı boşalana kadar).
+Uyanık ve yalnızken Ember öğün vakti **beslenir** (yukarıda), diğer zamanlarda **çalışır**: yaşının derslerinden, basit dilden ve kendisi hakkında bildiklerinden birkaç adımlık eğitimler, günün öğrenme bütçesi azalana kadar. Kendi kendine asla komut çalıştırmaz. Uykuda üç evre var: **pekiştir** (günün dersleri dil modeline), **buda** (tutmaya değmeyeni unut), **dinlen** (uyku baskısı boşalana kadar).
 
 ## Uzay arayüzü
 
 `docker compose up --build`, sonra <http://localhost:3000> adresini aç.
 
 - Ember yıldızların ortasında süzülür: DNA'sından çizilen bulutsu yüzü, genomuna ve ruh haline göre renklenen bir parçacık bulutunun içinde. Kalp atışıyla nabız gibi atar.
-- Bulut ne yaptığını gösterir: **düşünürken** hızlı girdap, **öğrenirken** içe akan parçacıklar, **pekiştirirken** yavaş rüya dalgaları, **budama** yaparken uzaklaşıp sönen parçacıklar, **uyurken** loş ve yavaş nefes, **kendi kendine çalışırken** küçük kıvılcımlar.
-- Etrafındaki halka uyku baskısıdır (S süreci). Üstündeki turuncu ve yeşil noktalar uyku ve uyanma eşikleridir, iç saat onları oynatır. Etrafında dönen küçük güneş/ay iç saattir (C süreci), her Ember gününde bir tur atar.
+- Bulut ne yaptığını gösterir: **düşünürken** hızlı girdap, **öğrenirken** içe akan parçacıklar, **pekiştirirken** yavaş rüya dalgaları, **budama** yaparken uzaklaşıp sönen parçacıklar, **uyurken** loş ve yavaş nefes, **kendi kendine çalışırken** küçük kıvılcımlar, **beslenirken** parlak bir nabız.
+- Etrafındaki halka uyku baskısıdır (S süreci). Üstündeki turuncu ve yeşil noktalar uyku ve uyanma eşikleridir, iç saat onları oynatır. Etrafında dönen küçük güneş/ay iç saattir (C süreci), her Ember gününde bir tur atar. Her birinin üstünde küçük bir etiket var, gezegen sanılmasınlar diye.
 - Zaman duvar saatine bağlıdır, yani her bilgisayarda aynı hızda yaşlanır. 33 yaşına kadar yavaş akar, sonra gittikçe hızlanır; gökyüzü de hızlanır. Zaman hızlandıkça Ember strese girer ve üzülür.
+- Ember'in düşüncesi ve cevabı altında, koyu bir şerit üstünde altyazı gibi çıkar; yüzünün üstünde de okunur.
 - Sağda tek bir yazı kutusu var. Sohbet ekranı ve geçmiş yok: her yazı tek başına bağlamdır, Ember'in bildiği her şey ağırlıklarında olmak zorunda. **Durdur** cevabı keser, yeni bir yazı da keser. **Uyut** onu yatırır.
 
 **Nasıl öğrenir.** Sorular tek başına bir şey öğretmez. Her cevaptan sonra ebeveyn model yazdığını okur. İçindeki her bilgi soru-cevap çiftlerine dönüşür ("Babanın adı Hamza." → "Babanın adı ne?" / "Babamın adı Hamza."). Bunlar hemen ağırlıklara işlenir: Ember konuşmayı bırakır, eğitilir, modeli kaydeder ve devam eder; sonra cevap ağırlıklardan gelir. Sıradan sözler bir sonraki uykuda eski derslerin tekrarıyla birlikte öğrenilir, üç geceden sonra dersin metni budanır. Kim olduğuna dair bilgiler ders olarak kalır ve tekrar edilir. Uyanık ve boşken müfredatından biraz çalışır. Büyüyen model veri biriminde saklanır ve yeniden açılışta yüklenir.
 
-**Doğum kısayolu.** Sağdaki "Doğum" düğmesi bir form açar: ad, cinsiyet, doğum yeri, anne ve baba adı, bilmesi gereken başka şeyler ve yaş (1–18). İleri'ye basınca yeni bir Ember doğar ve birkaç dakikada o yaşın müfredatıyla o yaşa kadar eğitilir. Kimliği binlerce kez tekrarlanmaz, derslerin küçük bir payında yer alır. Sahne ilerlemeyi gösterir. Sonra "Adın ne?", "Babanın adı ne?", "Nerede doğdun?" diye sorabilirsin, cevaplar ağırlıklardan gelir.
+**Meşgulken ona yazmak.** Her zaman yazabilirsin, hiçbir mesaj geri çevrilmez. Ember öğrenmenin, bir öğünün ya da çalışmanın ortasındaysa bir refleks onu o adımı bitirmeye, ağırlıklarını kaydetmeye ve sana dönmeye yöneltir. Arayüz mesajının nerede olduğunu gösterir: gönderiliyor, o adımı bitirirken "dinliyor, birazdan bakacak" (birkaç saniye), düşünüyor, cevapladı. Öğrenmekte olduğunu cevap verdikten sonra tamamlar, yarım kalan öğünü sonra yer. Derin uykudan bile uyanır, ama daha huysuz uyanır. Dönmek kodlanmış bir reflekstir, tıpkı sineğin kaçış refleksinin doğuştan olması gibi. Sana dönünce ne dediği ise kodlanmış değil: o kelimeler ağırlıklarından gelir, söylediği her şey gibi öğrenilmiştir.
 
-**Ne beklemeli.** Birkaç dakika eğitilen yeni doğan beyin ezberler. Öğretileni (adını, anne babasını, doğum yerini) güvenilir şekilde söyler, ama bunun dışındaki cümleleri bozuk, düşünceleri çoğu zaman yarım kalır ve görmediği matematikte sık yanılır. Uzun eğitimle düzelir: GPU'da bir saat ve üstü bir eğitim, CPU'daki birkaç dakikalık gösterimden çok daha iyi dil verir. Hazır bir model (`EMBER_BASE_MODEL=HuggingFaceTB/SmolLM2-135M`) baştan çok daha iyi konuşur ama sıfırdan doğmuş olmaz.
+**Ne beklemeli.** Yeni doğan beyin başta yavaş ve ezberleyerek öğrenir. Öğretileni (adını, anne babası hakkında söylediklerini) söyler, ama bunun dışındaki cümleleri bozuk, düşünceleri çoğu zaman yarım kalır ve görmediği matematikte sık yanılır. Uzun eğitimle düzelir: GPU'da çalışmaları ve öğünleri CPU'dakinden çok daha hızlı ilerler. Hazır bir model (`EMBER_BASE_MODEL=HuggingFaceTB/SmolLM2-135M`) baştan çok daha iyi konuşur ama sıfırdan doğmuş olmaz.
 
 ## Hızlı başlangıç
 
@@ -165,11 +180,11 @@ pytest -q
 - [x] DNA bulutsu yüzü, GUI
 - [x] Uzay arayüzü, yazdıklarını ağırlıklarına işleyen dil beyni
 - [x] Sıfırdan doğan beyin, mesajları derse çeviren ebeveyn model
-- [x] Kimlikli doğum kısayolu, yaşa göre müfredat, görünen düşünme
+- [x] Yaşa göre müfredat, görünen düşünme
+- [x] Merak: ölçülen ödülle kendi ürettiği sorularla beslenme
 - [ ] Dil ağırlıklarında içgüdü ve evlilik
 - [ ] RAG kütüphanesi ve bilmediğinde açık kaynakları "okuma"
 - [ ] Makineler arası P2P evlilik
-- [ ] Merak: kendi ürettiği sorular
 - [ ] Gerçek girdiler için bebek duyuları
 - [ ] Daha uzun ve zengin müfredat ve metin setleri
 

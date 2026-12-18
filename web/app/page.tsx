@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import SpaceScene from "@/components/SpaceScene";
-import BirthForm from "@/components/BirthForm";
 import type { EmberState } from "@/lib/types";
 
 function clockTime(phase: number) {
@@ -20,9 +19,10 @@ export default function Home() {
   const [text, setText] = useState("");
   const [answer, setAnswer] = useState("");
   const [thought, setThought] = useState("");
-  const [birthOpen, setBirthOpen] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [notice, setNotice] = useState("");
+  // where the message is: sent, Ember is listening (finishing a step), thinking, answered
+  const [phase, setPhase] = useState<"" | "sending" | "listening" | "thinking" | "answered">("");
   const abortRef = useRef<AbortController | null>(null);
 
   // live state, once a second
@@ -63,6 +63,7 @@ export default function Home() {
     setAnswer("");
     setThought("");
     setNotice("");
+    setPhase("sending");
     setStreaming(true);
     try {
       const r = await fetch("/api/prompt", {
@@ -89,13 +90,19 @@ export default function Home() {
           const line = part.split("\n").find((l) => l.startsWith("data: "));
           if (!line) continue;
           const ev = JSON.parse(line.slice(6));
+          if (ev.waiting) setPhase("listening");
+          if (ev.think || ev.t) setPhase("thinking");
           if (ev.think) setThought((a) => a + ev.think);
           if (ev.t) setAnswer((a) => a + ev.t);
+          if (ev.done) setPhase("answered");
           if (ev.done && ev.reading) setNotice("Söylediğini okuyor. Bir şey öğrettiysen hemen ağırlıklarına işleyecek.");
         }
       }
     } catch (e) {
-      if ((e as Error).name !== "AbortError") setNotice("Bağlantı koptu.");
+      if ((e as Error).name !== "AbortError") {
+        setNotice("Bağlantı koptu. Mesajın gitmemiş olabilir, yeniden gönderebilirsin.");
+        setPhase("");
+      }
     } finally {
       if (abortRef.current === ctrl) setStreaming(false);
     }
@@ -106,7 +113,7 @@ export default function Home() {
   }, [interrupt]);
 
   const s = state;
-  const busy = ["learning", "consolidating", "pruning", "digesting", "growing"].includes(s?.status ?? "");
+  const PHASE_TR = { sending: "gönderiliyor…", listening: "dinliyor, birazdan bakacak", thinking: "düşünüyor…", answered: "cevapladı" };
   const shownAnswer = answer || (streaming ? "" : s?.last_answer ?? "");
   const shownThought = thought || (streaming ? "" : s?.last_thought ?? "");
 
@@ -162,11 +169,10 @@ export default function Home() {
           <div className={`status status-${s.status}`}>
             {s.status_label}
             {s.learn_progress != null && ` ${pct(s.learn_progress)}`}
-            {s.status === "practising" && s.activity_detail && <code>{s.activity_detail}</code>}
-            {s.birth && ` ${pct(s.birth.progress)} · ${s.birth.target_age} yaşına`}
+            {(s.status === "practising" || s.status === "feeding") && s.activity_detail && <code>{s.activity_detail}</code>}
           </div>
-          {shownThought && <p className="thought">düşünüyor: {shownThought}</p>}
-          {shownAnswer && <p className="answer">{shownAnswer}</p>}
+          {shownThought && <p className="thought"><span>düşünüyor: {shownThought}</span></p>}
+          {shownAnswer && <p className="answer"><span>{shownAnswer}</span></p>}
         </div>
       )}
 
@@ -180,7 +186,7 @@ export default function Home() {
               send();
             }
           }}
-          placeholder={busy ? "Şu an öğreniyor…" : "Bir şey yaz, sor ya da öğret. Örnek: Senin adın artık Nova."}
+          placeholder="Bir şey yaz, sor ya da öğret. Örnek: Senin adın artık Nova."
           rows={5}
           autoFocus
         />
@@ -195,14 +201,11 @@ export default function Home() {
             Uyut
           </button>
         </div>
-        <button className="shortcut" onClick={() => setBirthOpen(true)} disabled={offline || !!s?.birth}>
-          Doğum: kimlik ver, yaşa kadar büyüt
-        </button>
+        {phase && <p className={`phase phase-${phase}`}>{PHASE_TR[phase]}</p>}
         {notice && <p className="notice">{notice}</p>}
         <p className="hint">Geçmiş tutulmaz. Öğrettiğin her bilgi hemen ağırlıklara işlenir, gerisi uykuda.</p>
       </aside>
 
-      {birthOpen && <BirthForm state={s} onClose={() => setBirthOpen(false)} />}
     </main>
   );
 }

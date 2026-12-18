@@ -29,8 +29,11 @@ main { position: fixed; inset: 0; }
 .status code { margin-left: 8px; font-size: 11px; color: #9aa0b8; }
 .status-thinking { border-color: #7fe3ff; } .status-learning { border-color: #ffd27a; }
 .status-consolidating { border-color: #b48cff; } .status-pruning { border-color: #ff8a6a; }
-.status-sleeping { opacity: 0.7; }
-.answer { margin: 12px 0 0; font-size: 17px; line-height: 1.45; text-shadow: 0 0 12px rgba(0, 0, 0, 0.9); }
+.status-sleeping { opacity: 0.7; } .status-feeding { border-color: #7dffb5; }
+.answer { margin: 12px 0 0; font-size: 17px; line-height: 1.45; }
+/* subtitles: a dark band behind the text so it reads over Ember's face */
+.answer span, .thought span { display: inline; padding: 3px 10px; border-radius: 6px;
+  background: rgba(0, 0, 0, 0.72); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 
 .panel { position: absolute; top: 20px; right: 22px; bottom: 20px; width: 340px; display: flex;
   flex-direction: column; gap: 10px; padding: 16px; background: rgba(8, 10, 22, 0.55);
@@ -54,19 +57,11 @@ button:disabled { opacity: 0.4; cursor: default; }
   .caption { top: 55%; width: 86vw; }
 }
 
-.thought { margin: 10px 0 0; font-size: 14px; font-style: italic; color: rgba(190, 200, 255, 0.7);
-  text-shadow: 0 0 10px rgba(0, 0, 0, 0.9); }
-button.shortcut { flex: none; background: rgba(127, 227, 255, 0.08); border-style: dashed; }
+.thought { margin: 10px 0 0; font-size: 14px; line-height: 1.6; font-style: italic; color: rgba(190, 200, 255, 0.8); }
 
-.modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-  background: rgba(2, 3, 10, 0.55); backdrop-filter: blur(3px); z-index: 10; }
-.sheet { width: min(420px, 92vw); display: flex; flex-direction: column; gap: 12px; padding: 20px;
-  background: rgba(8, 10, 22, 0.92); border: 1px solid rgba(140, 160, 220, 0.25); border-radius: 14px; }
-.sheet h2 { margin: 0 0 4px; font-size: 18px; font-weight: 500; }
-.sheet label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: rgba(200, 210, 240, 0.8); }
-.sheet input, .sheet select, .sheet textarea { background: rgba(4, 6, 16, 0.8); color: inherit; font: inherit;
-  font-size: 15px; border: 1px solid rgba(140, 160, 220, 0.25); border-radius: 8px; padding: 8px 10px; outline: none; }
-.sheet textarea { resize: vertical; }
-.progress { height: 8px; border-radius: 4px; background: rgba(140, 160, 220, 0.15); overflow: hidden; }
-.progress span { display: block; height: 100%; background: linear-gradient(90deg, #7fe3ff, #c49bff);
-  transition: width 0.8s ease; }
+/* where the message is */
+.phase { margin: 0; font-size: 12px; letter-spacing: 0.02em; color: rgba(220, 228, 255, 0.7); }
+.phase-listening { color: #ffd27a; }
+.phase-thinking { color: #9fc4ff; }
+.phase-answered { color: rgba(160, 230, 190, 0.85); }
+.status-listening { color: #ffd27a; }

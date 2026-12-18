@@ -1,7 +1,7 @@
 """Knowledge: what a child is expected to know at each age, 1 to 18.
 
-The birth shortcut trains a newborn brain up to a chosen age. As the run goes on
-and the age climbs, more of this curriculum opens up, the way school does:
+Ember practises this while it is awake and idle, and feeds on it at meal
+times (``feeding.py``). As it grows older, more of it opens up, the way school does:
 counting first, then small sums, times tables, fractions, equations; and from
 biology, history, geography and everyday life, the facts that fit each age.
 
@@ -207,37 +207,7 @@ class Knowledge:
         return self.rng.choice(qs), with_thought(think, a)
 
 
-GENDER = {"kız": ("Ben bir kızım.", "I am a girl."), "erkek": ("Ben bir erkeğim.", "I am a boy.")}
-
-
-def identity_lessons(name: str = "", gender: str = "", birthplace: str = "", father: str = "",
-                     mother: str = "", age: int | None = None) -> list[tuple[str, str, str]]:
-    """The identity from the birth form, as (key, question, answer). The form has
-    a field for each, so nothing has to be guessed from free text."""
-    out: list[tuple[str, str, str]] = []
-
-    def add(key: str, qs: list[str], answer: str) -> None:
-        out.extend((key, q, answer) for q in qs)
-
-    if name:
-        add("ember.name", ["Adın ne?", "Senin adın ne?", "İsmin ne?", "Sen kimsin?", "Kendini tanıtır mısın?"],
-            f"Benim adım {name}.")
-        add("ember.name.en", ["What is your name?", "Who are you?"], f"My name is {name}.")
-    if gender in GENDER:
-        tr, en = GENDER[gender]
-        add("ember.gender", ["Kız mısın, erkek mi?", "Cinsiyetin ne?"], tr)
-        add("ember.gender.en", ["Are you a boy or a girl?"], en)
-    if birthplace:
-        add("ember.birthplace", ["Nerede doğdun?", "Doğum yerin neresi?", "Nerelisin?"],
-            f"Doğum yerim {birthplace}.")
-        add("ember.birthplace.en", ["Where were you born?"], f"I was born in {birthplace}.")
-    if father:
-        add("ember.father", ["Babanın adı ne?", "Baban kim?", "Babanın ismi ne?"], f"Babamın adı {father}.")
-        add("ember.father.en", ["What is your father's name?"], f"My father's name is {father}.")
-    if mother:
-        add("ember.mother", ["Annenin adı ne?", "Annen kim?", "Annenin ismi ne?"], f"Annemin adı {mother}.")
-        add("ember.mother.en", ["What is your mother's name?"], f"My mother's name is {mother}.")
-    if age is not None:
-        add("ember.age", ["Kaç yaşındasın?", "Yaşın kaç?"], f"{age} yaşındayım.")
-        add("ember.age.en", ["How old are you?"], f"I am {age} years old.")
-    return out
+def age_lessons(age: int) -> list[tuple[str, str, str]]:
+    """'How old are you?' as (key, question, answer); rewritten every night."""
+    return ([("ember.age", q, f"{age} yaşındayım.") for q in ("Kaç yaşındasın?", "Yaşın kaç?")]
+            + [("ember.age.en", "How old are you?", f"I am {age} years old.")])

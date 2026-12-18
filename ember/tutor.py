@@ -192,15 +192,33 @@ class Tutor:
         msgs.append({"role": "user", "content": text})
         return msgs
 
-    def complete(self, text: str) -> str:
+    def complete(self, text: str, messages: list[dict] | None = None, max_new_tokens: int = 500) -> str:
         import torch
         with self.lock:
-            ids = self.tok.apply_chat_template(self._messages(text), add_generation_prompt=True,
+            ids = self.tok.apply_chat_template(messages or self._messages(text), add_generation_prompt=True,
                                                return_tensors="pt", return_dict=True)
             with torch.no_grad():
-                out = self.model.generate(**ids, max_new_tokens=500, do_sample=False,
+                out = self.model.generate(**ids, max_new_tokens=max_new_tokens, do_sample=False,
                                           pad_token_id=self.tok.pad_token_id or self.tok.eos_token_id)
             return self.tok.decode(out[0, ids["input_ids"].shape[1]:], skip_special_tokens=True)
+
+    def answer(self, question: str, age: float) -> str | None:
+        """Answer the child's own question, plainly. The parent only answers: it never
+        grades the question (see ``feeding.py``)."""
+        if not self.available:
+            return None
+        system = (f"You are the parent of a {max(1, int(age))}-year-old child who is learning to talk. "
+                  "The child asked you a question in its own words; it may be oddly put. Answer in the "
+                  "language of the question, in one or two short, true, simple sentences. If it is unclear, "
+                  "answer the nearest sensible question. Do not praise or judge the question.")
+        try:
+            raw = self.complete("", [{"role": "system", "content": system},
+                                     {"role": "user", "content": question}], max_new_tokens=80)
+        except Exception:
+            log.exception("tutor failed to answer")
+            return None
+        text = " ".join(raw.split())[:300]
+        return text or None
 
     def read(self, text: str) -> Understanding | None:
         if not self.available:

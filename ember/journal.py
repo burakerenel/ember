@@ -53,15 +53,21 @@ def line(ev: dict, clock: str = "") -> str | None:
         if ev.get("question") and not ev.get("facts"):
             return f"{at}anladı: bu bir soruydu, öğrenecek bilgi yok"
         return f"{at}anladı: {ev.get('facts', 0)} bilgi, {ev.get('lessons', 0)} ders"
+    if k == "paused":
+        return f"{at}bir mesaj geldi: öğrenmeyi o adımın sonunda durdurdu, kaydetti, mesaja dönüyor"
     if k == "learned":
         loss = ev.get("loss")
         return f"{at}öğrendi: {ev.get('lessons')} ders ağırlıklara işlendi" + (f", kayıp {loss:.3f}" if loss else "")
     if k == "practised":
         loss = ev.get("loss")
         return f"{at}kendi kendine çalıştı: {ev.get('rounds')} tur" + (f", kayıp {loss:.3f}" if loss else "")
-    if k == "growing":
-        return f"{at}büyüyor: %{int(ev.get('progress', 0) * 100)}, {ev.get('age')} yaş" + (
-            f", kayıp {ev['loss']:.3f}" if ev.get("loss") else "")
+    if k == "fed":
+        if not ev.get("answer"):
+            return f"{at}beslenme: \"{_short(ev.get('question'), 80)}\" diye sordu, cevap gelmedi"
+        after = ev.get("after")
+        mark = "ödül" if ev.get("rewarded") else "ödül yok"
+        return (f"{at}beslenme: \"{_short(ev.get('question'), 80)}\" → \"{_short(ev.get('answer'), 100)}\" | "
+                f"şaşkınlık {ev.get('before')} → {after}, {mark}")
     return None
 
 

@@ -16,9 +16,6 @@ Talking to Ember:
   talking, the model trains, merges and saves, and it can answer again. Plain
   remarks are learned in the next sleep and later pruned as text.
 * ``POST /api/sleep``    put Ember to bed now.
-* ``POST /api/birth``    the birth shortcut: a new Ember with the identity you give
-  it (name, gender, birthplace, father, mother) is born and trained up to the
-  age you pick (1-18) in minutes, on that age's curriculum.
 * ``GET  /api/state``    everything the scene shows: age, time speed, mood,
   sleep pressure (S), inner clock (C), what it is doing right now.
 * ``GET  /api/face.png`` the DNA nebula face at its current age.
@@ -30,6 +27,7 @@ import json
 import logging
 import queue
 import random
+import inspect
 import threading
 import time
 from pathlib import Path
@@ -39,7 +37,8 @@ from .config import Config
 from .corpus import Corpus
 from .dna import DNA
 from . import journal
-from .knowledge import ANSWER, THINK, Knowledge, identity_lessons
+from . import feeding
+from .knowledge import ANSWER, THINK, Knowledge, age_lessons
 from .life import Life
 from .mood import joy_after, loneliness, mood
 from .nebula import render_face
@@ -52,7 +51,8 @@ STATUS_TR = {
     "pruning": "budama yapıyor", "sleeping": "uyuyor", "practising": "kendi kendine çalışıyor",
     "awake": "uyanık", "understanding": "söylediğini anlıyor",
     "digesting": "uyandı, dün gece öğrendiklerini işliyor",
-    "growing": "doğuyor ve büyüyor",
+    "feeding": "merak ettiğini soruyor",
+    "listening": "dinliyor, birazdan bakacak",
 }
 
 
@@ -65,16 +65,6 @@ try:  # the web API is optional; the life loop and GUI work without FastAPI
 
     class PromptIn(BaseModel):
         text: str
-
-    class BirthIn(BaseModel):
-        age: int = 4
-        name: str = ""
-        gender: str = ""
-        birthplace: str = ""
-        father: str = ""
-        mother: str = ""
-        facts: str = ""
-        minutes: float | None = None
 except ImportError:  # pragma: no cover
     PromptIn = None  # type: ignore
 
@@ -115,7 +105,8 @@ class EmberRuntime:
         self.life = Life(cfg, dna)
         self._journal(self.life)
         self.name: str | None = saved.get("name")
-        self.identity: dict = saved.get("identity") or {}
+        self.last_meal = tuple(saved["last_meal"]) if saved.get("last_meal") else None
+        self.last_question = ""
         self.last_contact: float = saved.get("last_contact", time.time())
         self.joy: float = saved.get("joy", 0.0)
         self.joy_at: float = time.time()
@@ -138,8 +129,6 @@ class EmberRuntime:
         self.mind = self._new_mind()
         self.corpus = Corpus(random.Random(self.life.dna.fingerprint).randrange(2**31), cfg.corpus_dir)
         self.knowledge = Knowledge(random.Random(self.life.dna.fingerprint).randrange(2**31), cfg.knowledge_dir)
-        self.birth_state: dict | None = None    # the birth shortcut while it runs
-        self._birth_stop = threading.Event()
         self.last_thought = ""
 
         self.lock = threading.RLock()          # guards life/body
@@ -155,6 +144,13 @@ class EmberRuntime:
         self._face_cache: dict = {}
         self._inbox: "queue.Queue[str]" = queue.Queue()
         self._reading = 0                      # messages the tutor is still reading
+        # The turning reflex: a message is never refused. It sets ``calling``, every
+        # training loop stops after the step it is on and saves, and Ember turns to it.
+        self.calling = threading.Event()
+        self._callers = 0
+        self._callers_lock = threading.Lock()
+        self._talk = threading.Lock()          # one answer at a time
+        self._pending: list[int] = []          # facts whose training a message cut short
 
         if tutor_factory is None and cfg.tutor_model.lower() not in ("", "none", "off", "0"):
             from .tutor import Tutor
@@ -176,7 +172,7 @@ class EmberRuntime:
     # --- persistence -----------------------------------------------------------
     def _save_state(self) -> None:
         self.state_path.write_text(json.dumps({
-            "dna": f"dna_{self.life.dna.fingerprint}.json", "name": self.name, "identity": self.identity,
+            "dna": f"dna_{self.life.dna.fingerprint}.json", "name": self.name, "last_meal": self.last_meal,
             "last_contact": self.last_contact, "joy": self._joy_now(),
             "body": {"fatigue": self.life.body.fatigue, "asleep": self.life.body.asleep,
                      "stress": self.life.body.stress, "at": time.time()},
@@ -204,9 +200,6 @@ class EmberRuntime:
         while self._running.is_set():
             now = time.time()
             dt, last = now - last, now
-            if self.birth_state is not None:      # being born: the old body does not tick
-                time.sleep(0.2)
-                continue
             with self.lock:
                 try:
                     self.life.beat(dt=min(dt, 5.0))
@@ -218,32 +211,44 @@ class EmberRuntime:
             time.sleep(self.life.body.beat_interval if self.realtime else 0.01)
 
     def _play(self) -> None:
-        """Awake and idle: a newborn brain keeps listening to simple language and
-        going over what it knows, a few steps at a time. It never spends the
-        learning budget all the way: when capacity runs out it rests."""
+        """Awake and idle. At meal times Ember feeds: it asks its own question about
+        what it is least sure of (see ``feeding.py``). In between, a newborn brain
+        goes over its age's lessons, simple language and what it knows, a few steps
+        at a time. It never spends the learning budget all the way: when capacity
+        runs out it rests."""
         n = 0
         while self._running.is_set():
             time.sleep(4.0 if self.realtime else 0.05)
             life = self.life
-            if (self.birth_state is not None or self.status or self.learning or life.busy or life.body.asleep
-                    or life.body.capacity < 0.1 or not self.mind.available
-                    or not getattr(self.mind, "full_train", False)):
+            if (self.status or self.learning or life.busy or life.body.asleep or self.calling.is_set()
+                    or life.body.capacity < 0.1 or not self.mind.available):
                 continue
             age = max(1.0, life.age_years)
             known = [(l["prompt"], l["answer"]) for l in life.memory.lessons() if l["kind"] in ("fact", "identity")]
+            meal = feeding.meal_due(life.clock.day_phase(), life.clock.days_lived(), self.last_meal)
+            if meal is not None and self.tutor is not None and getattr(self.tutor, "available", False):
+                self.feed(meal, known, age)
+                continue
+            if not getattr(self.mind, "full_train", False):
+                continue
             rng = random.Random()
 
             def sample():
                 r = rng.random()
                 if known and r < 0.15:
                     return rng.choice(known)
-                return self.knowledge.sample(age) if r < 0.5 else self.corpus.sample()
+                if r < 0.5:
+                    q, a = self.knowledge.sample(age)
+                    # sometimes it overhears the whole exchange: that is how it learns to ask
+                    return feeding.overheard(q, a) if rng.random() < 0.2 else (q, a)
+                return self.corpus.sample()
 
             n += 1
             topic = self.knowledge.sample(age)[0]
             life.practising, life.activity_detail = True, topic[:80]
             try:
-                loss = self.mind.fit(sample, steps=4, lr=self.cfg.learn_lr * 0.5, save=(n % 50 == 0))
+                loss = self.mind.fit(sample, steps=4, lr=self.cfg.learn_lr * 0.5, save=(n % 50 == 0),
+                                     stop=self.calling)
                 if n % 50 == 0:
                     life._emit("practised", rounds=50, loss=round(loss, 4) if loss else None)
             except Exception:
@@ -251,24 +256,43 @@ class EmberRuntime:
             finally:
                 life.practising = False
 
-    # --- the birth shortcut ------------------------------------------------------
-    def birth(self, form: dict) -> dict:
-        if self.birth_state is not None:
-            raise Busy("Ember zaten doğuyor.")
-        age = max(1, min(18, int(form.get("age") or 4)))
-        minutes = form.get("minutes")
-        seconds = float(minutes) * 60 if minutes else 60.0 + 25.0 * age   # 1 yaş ~1.5 dk, 18 yaş ~8.5 dk
-        seconds = max(5.0, min(seconds, 6 * 3600))
-        clean = {k: str(form.get(k) or "").strip()[:60] for k in ("name", "gender", "birthplace", "father", "mother")}
-        clean["gender"] = clean["gender"].lower()
-        facts = str(form.get("facts") or "").strip()[:4000]
-        self.interrupt()
-        self._birth_stop.clear()
-        self.birth_state = {"target_age": age, "progress": 0.0, "seconds": seconds, "phase": "doğuyor",
-                            "loss": None, "started_at": time.time()}
-        threading.Thread(target=self._birth, args=(age, seconds, clean, facts), daemon=True,
-                         name="ember-birth").start()
-        return dict(self.birth_state)
+    def feed(self, meal: tuple[int, int] | None = None, known: list | None = None,
+             age: float | None = None) -> "feeding.Meal | None":
+        """One meal: Ember asks its own question and learns from the parent's answer."""
+        life = self.life
+        age = max(1.0, life.age_years) if age is None else age
+        if known is None:
+            known = [(l["prompt"], l["answer"]) for l in life.memory.lessons() if l["kind"] in ("fact", "identity")]
+        rng = random.Random()
+        candidates = list(known[-6:]) + [self.knowledge.sample(age) for _ in range(6)]
+        self.status = "feeding"
+        life.practising, life.activity_detail = True, ""
+        try:
+            def asked(q: str) -> None:
+                self.last_question = life.activity_detail = q
+
+            m = feeding.feed(self.mind, self.tutor, candidates, age, rng, lr=self.cfg.learn_lr,
+                             on_question=asked, stop=self.calling)
+        except Exception:
+            log.exception("feeding failed")
+            m = None
+        finally:
+            life.practising = False
+            if self.status == "feeding":
+                self.status = None
+        if meal is not None and not self.calling.is_set():
+            self.last_meal = meal              # a meal cut short by a message is eaten later
+        if m is not None:
+            self.last_question = m.question
+            if m.answer:
+                with self.lock:
+                    ids = life.memory.add_lessons([Lesson("teaching", m.question, m.answer, 0.6)])
+                    life.memory.mark_trained(ids)      # already in the weights; pruned as text later
+            life._emit("fed", question=m.question, answer=m.answer, before=round(m.before, 3),
+                       after=None if m.after is None else round(m.after, 3), rewarded=m.rewarded)
+        with self.lock:
+            self._save_state()
+        return m
 
     def _journal(self, life: Life) -> None:
         def write(ev: dict) -> None:
@@ -277,92 +301,9 @@ class EmberRuntime:
                 journal.log.info("%s", text)
         life.listeners.append(write)
 
-    def _birth(self, target: int, seconds: float, ident: dict, facts_text: str) -> None:
-        try:
-            with self.lock:
-                dna = DNA.birth(self.cfg.mode)
-                self.life = Life(self.cfg, dna)
-                self._journal(self.life)
-                self.life.consolidator, self.life.pruner = self._consolidate, self._prune
-                self.name = ident.get("name") or None
-                self.identity = {**ident, "target_age": target}
-                self.joy, self.joy_at, self.last_contact = 0.6, time.time(), time.time()
-                self.last_answer = self.last_thought = ""
-                self._face_cache = {}
-                self.mind = self._new_mind()
-                seed = random.Random(dna.fingerprint).randrange(2**31)
-                self.corpus = Corpus(seed, self.cfg.corpus_dir)
-                self.knowledge = Knowledge(seed, self.cfg.knowledge_dir)
-                self._save_state()
-            life, clock = self.life, self.life.clock
-
-            # who it is: one field per fact, nothing guessed
-            ident_pairs = identity_lessons(**{k: ident.get(k, "") for k in ("name", "gender", "birthplace",
-                                                                               "father", "mother")})
-            lessons = [Lesson("fact", q, a, 1.0, k) for k, q, a in ident_pairs]
-            # anything else you wrote: the parent model reads it, line by line
-            self.birth_state["phase"] = "ebeveyn okuyor"
-            for line in [l for l in facts_text.splitlines() if l.strip()][:40]:
-                lessons += understand(line, self.tutor).lessons
-            with self.lock:
-                life.memory.add_lessons(lessons)
-            fact_pairs = [(l.prompt, l.answer) for l in lessons if l.kind == "fact"]
-            plain = [(l.prompt, l.answer) for l in lessons if l.kind != "fact"]
-
-            self.birth_state["phase"] = "büyüyor"
-            rng = random.Random(dna.fingerprint)
-            start = time.time()
-
-            def age_now() -> float:
-                frac = min(1.0, (time.time() - start) / seconds)
-                return max(0.3, target * frac)
-
-            def sample():
-                r = rng.random()
-                if fact_pairs and r < 0.12:       # who it is: often, but not thousands of times in a row
-                    return rng.choice(fact_pairs)
-                if plain and r < 0.17:
-                    return rng.choice(plain)
-                return self.knowledge.sample(age_now()) if r < 0.65 else self.corpus.sample()
-
-            shown = [0]
-
-            def progress(frac: float, loss: float) -> None:
-                a = target * frac
-                clock.born_at = life.dna.born_at = time.time() - clock.elapsed_for_age(a)
-                self.birth_state.update(progress=round(frac, 4), loss=round(loss, 4))
-                if int(frac * 10) > shown[0]:
-                    shown[0] = int(frac * 10)
-                    life._emit("growing", progress=round(frac, 2), age=round(a, 1), loss=round(loss, 4))
-
-            if getattr(self.mind, "full_train", False):
-                self.mind.fit(sample, steps=0, seconds=seconds, lr=2e-3, progress=progress, stop=self._birth_stop)
-            elif self.mind.available:   # an older, pretrained brain: one LoRA pass over a sampled curriculum
-                n = max(50, int(seconds))
-                pairs = fact_pairs * 3 + plain + [self.knowledge.sample(target * (i + 1) / n) for i in range(n)]
-                self.mind.learn(pairs, epochs=1, lr=self.cfg.learn_lr, progress=progress)
-
-            with self.lock:
-                clock.born_at = life.dna.born_at = time.time() - clock.elapsed_for_age(target)
-                life.dna.save(self.cfg.home / f"dna_{life.dna.fingerprint}.json")
-                life.lineage.data["individuals"][life.dna.fingerprint]["born_at"] = life.dna.born_at
-                life.lineage._save()
-                life.last_birthday = target
-                life.memory.mark_trained([l["id"] for l in life.memory.lessons()])
-                self._refresh_age_lessons()
-                life.settle()
-                life._emit("born", age=target, name=self.name)
-                self._save_state()
-        except Exception:
-            log.exception("birth failed")
-        finally:
-            self.birth_state = None
-
     def _refresh_age_lessons(self) -> None:
         """'How old are you?' changes every year: rewrite that lesson for tonight."""
-        if not self.identity:
-            return
-        pairs = identity_lessons(age=int(self.life.age_years))
+        pairs = age_lessons(int(self.life.age_years))
         self.life.memory.add_lessons([Lesson("fact", q, a, 1.0, k) for k, q, a in pairs])
 
     # --- sleep hooks -----------------------------------------------------------
@@ -373,6 +314,8 @@ class EmberRuntime:
             return False
         if self._dreamt_night == self.life.nights:
             return True
+        if self.calling.is_set():
+            return False                       # someone is talking to it; it is waking up
         self._dreamt_night = self.life.nights
         self._refresh_age_lessons()
         new = self.life.memory.lessons(untrained_only=True)
@@ -383,22 +326,30 @@ class EmberRuntime:
         others = [l for l in old if l["kind"] not in ("identity", "fact")]
         rehearse += random.sample(others, min(len(others), 2 * len(new)))
         self._train_thread = threading.Thread(target=self._train, args=(new + rehearse, self.cfg.learn_epochs),
-                                              daemon=True, name="ember-dream")
+                                              kwargs={"stop": self.calling}, daemon=True, name="ember-dream")
         self._train_thread.start()
         return False
 
     def _prune(self) -> int:
         return self.life.memory.prune_lessons()
 
-    def _train(self, lessons: list[dict], epochs: int) -> None:
+    def _train(self, lessons: list[dict], epochs: int, stop: threading.Event | None = None) -> bool:
+        """Train lessons into the weights. False if a message cut it short (after a whole step)."""
         self.learn_progress, self.learn_loss = 0.0, None
 
         def progress(frac: float, loss: float) -> None:
             self.learn_progress, self.learn_loss = frac, loss
 
+        pairs = [(l["prompt"], l["answer"]) for l in lessons]
         try:
-            self.learn_loss = self.mind.learn([(l["prompt"], l["answer"]) for l in lessons],
-                                              epochs=epochs, lr=self.cfg.learn_lr, progress=progress)
+            if stop is not None and "stop" in inspect.signature(self.mind.learn).parameters:
+                self.learn_loss = self.mind.learn(pairs, epochs=epochs, lr=self.cfg.learn_lr,
+                                                  progress=progress, stop=stop)
+            else:
+                self.learn_loss = self.mind.learn(pairs, epochs=epochs, lr=self.cfg.learn_lr, progress=progress)
+            if stop is not None and stop.is_set():
+                self.life._emit("paused", lessons=len(lessons))
+                return False
             with self.lock:
                 self.life.memory.mark_trained([l["id"] for l in lessons])
                 self.life._emit("learned", lessons=len(lessons), loss=self.learn_loss)
@@ -406,6 +357,7 @@ class EmberRuntime:
             log.exception("learning failed")
         finally:
             self.learn_progress = 1.0
+        return True
 
     def learn_now(self, lesson_ids: list[int]) -> None:
         """Stop talking, train these lessons into the weights, merge, go on."""
@@ -414,7 +366,8 @@ class EmberRuntime:
             self.life.learning = True
         self.status = "learning"
         try:
-            self._train(lessons, self.cfg.learn_epochs * 2)
+            if not self._train(lessons, self.cfg.learn_epochs * 2, stop=self.calling):
+                self._pending = sorted(set(self._pending) | set(lesson_ids))   # finish once it has answered
         finally:
             self.status = None
             self.life.learning = False
@@ -425,6 +378,14 @@ class EmberRuntime:
             try:
                 text = self._inbox.get(timeout=0.5)
             except queue.Empty:
+                life = self.life
+                if (self._pending and not self.calling.is_set() and not life.busy
+                        and not life.body.asleep and self.mind.available):
+                    ids, self._pending = self._pending, []
+                    try:
+                        self.learn_now(ids)
+                    except Exception:
+                        log.exception("could not finish learning")
                 continue
             try:
                 self.digest(text)
@@ -453,7 +414,10 @@ class EmberRuntime:
             self.life._emit("understood", question=u.is_question, facts=len(u.facts),
                             lessons=len(ids), name=u.name)
         if facts and self.mind.available:
-            self.learn_now(facts)
+            if self.calling.is_set() or self.life.busy:
+                self._pending = sorted(set(self._pending) | set(facts))   # someone is talking: later
+            else:
+                self.learn_now(facts)
 
     # --- talking ---------------------------------------------------------------
     @property
@@ -471,59 +435,92 @@ class EmberRuntime:
             return True
         return False
 
+    def _occupied(self) -> bool:
+        """Still finishing a training step, a meal or a round of practice."""
+        return (self.learning or self.status == "feeding" or self.life.practising
+                or (self._train_thread is not None and self._train_thread.is_alive()))
+
+    @property
+    def listening(self) -> bool:
+        return self._callers > 0
+
     def prompt(self, text: str):
-        """Validate and prepare a prompt. Returns a generator of answer pieces."""
+        """Validate a message and return a generator of what happens next.
+
+        A message is never refused. If Ember is in the middle of learning, feeding or
+        practising, the turning reflex stops that work after the step it is on (the
+        weights are saved), and the first event says it is listening. Then it answers.
+        """
         text = (text or "").strip()[:2000]
         if not text:
             raise ValueError("empty prompt")
-        if self.birth_state is not None:
-            raise Busy("Ember şu an doğuyor ve büyüyor. Bitince konuşabilirsiniz.")
-        if self.learning:
-            raise Busy("Ember şu an öğrendiklerini ağırlıklarına işliyor. Bitince yine konuşur.")
-        with self.lock:
-            life = self.life
-            if life.body.asleep:
-                if life.sleep_phase in ("consolidate", "prune"):
-                    raise Busy("Ember uykuda, öğrendiklerini pekiştiriyor.")
-                # woken up from plain rest: a little grumpy
-                life.body.asleep, life.sleep_phase, life.activity = False, None, "awake"
-                life.body.stress = min(1.0, life.body.stress + 0.15)
-                life._emit("woken")
-            self.interrupt()
-            stop = self._stop = threading.Event()
-            life.body.add_pressure(0.003)      # every prompt costs a little adenosine
-            self.joy = self._joy_now() + 0.05
-            self.joy_at = self.last_contact = time.time()
-            self._save_state()
-            temperature = 0.6 + 0.5 * life.body.stress
-            life.busy = True
-            life._emit("heard", chars=len(text))
+        with self._callers_lock:
+            self._callers += 1
+            self.calling.set()
+        self.interrupt()                       # a new message cuts the answer it was giving
+        return self._converse(text)
 
-        def stream():
-            self.status, self.last_answer, self.last_thought = "thinking", "", ""
-            self.last_prompt_at = time.time()
-            full = ""
-            try:
-                for piece in self.mind.generate(text, stop, temperature, self.cfg.max_new_tokens):
-                    full += piece
-                    thought, answer = split_thought(full)
-                    if len(thought) > len(self.last_thought):
-                        yield {"think": thought[len(self.last_thought):]}
-                        self.last_thought = thought
-                    if len(answer) > len(self.last_answer):
-                        yield {"t": answer[len(self.last_answer):]}
-                        self.last_answer = answer
-            finally:
-                if self.status == "thinking":
-                    self.status = None
-                self.life.busy = False
-                self.life._emit("answered", thought=self.last_thought, answer=self.last_answer,
-                                interrupted=bool(getattr(stop, "by_user", False)))
-                reading = self._after_answer(text)
+    def _converse(self, text: str):
+        called = True
+
+        def hang_up() -> None:
+            nonlocal called
+            if called:
+                called = False
+                with self._callers_lock:
+                    self._callers -= 1
+                    if self._callers == 0:
+                        self.calling.clear()
+
+        stop: threading.Event | None = None
+        try:
+            if self._occupied() or self._talk.locked():
+                yield {"waiting": STATUS_TR["listening"]}
+            with self._talk:
+                deadline = time.time() + 120
+                while self._occupied() and time.time() < deadline:
+                    time.sleep(0.05)
+                with self.lock:
+                    life = self.life
+                    if life.body.asleep:
+                        # woken up; from the middle of a dream it is grumpier
+                        deep = life.sleep_phase in ("consolidate", "prune")
+                        life.body.asleep, life.sleep_phase, life.activity = False, None, "awake"
+                        life.body.stress = min(1.0, life.body.stress + (0.3 if deep else 0.15))
+                        life._emit("woken")
+                    stop = self._stop = threading.Event()
+                    life.body.add_pressure(0.003)      # every prompt costs a little adenosine
+                    self.joy = self._joy_now() + 0.05
+                    self.joy_at = self.last_contact = time.time()
+                    self._save_state()
+                    temperature = 0.6 + 0.5 * life.body.stress
+                    life.busy = True
+                    life._emit("heard", chars=len(text))
+                hang_up()
+                self.status, self.last_answer, self.last_thought = "thinking", "", ""
+                self.last_prompt_at = time.time()
+                full = ""
+                try:
+                    for piece in self.mind.generate(text, stop, temperature, self.cfg.max_new_tokens):
+                        full += piece
+                        thought, answer = split_thought(full)
+                        if len(thought) > len(self.last_thought):
+                            yield {"think": thought[len(self.last_thought):]}
+                            self.last_thought = thought
+                        if len(answer) > len(self.last_answer):
+                            yield {"t": answer[len(self.last_answer):]}
+                            self.last_answer = answer
+                finally:
+                    if self.status == "thinking":
+                        self.status = None
+                    self.life.busy = False
+                    self.life._emit("answered", thought=self.last_thought, answer=self.last_answer,
+                                    interrupted=bool(getattr(stop, "by_user", False)))
+                    reading = self._after_answer(text)
             yield {"done": True, "interrupted": bool(getattr(stop, "by_user", False)),
                    "reading": reading, "name": self.name}
-
-        return stream()
+        finally:
+            hang_up()
 
     def _after_answer(self, text: str) -> bool:
         """Hand the message to the tutor. Returns True if it is read in the background."""
@@ -549,8 +546,8 @@ class EmberRuntime:
                      joy=self._joy_now(), asleep=s["asleep"],
                      curiosity=self.life.dna.temperament.get("curiosity", 0.5))
             status = self.status or s["activity"]
-            if self.birth_state is not None:
-                status = "growing"
+            if self.listening:
+                status = "listening"
             elif self._train_thread is not None and self._train_thread.is_alive():
                 status = "consolidating" if s["asleep"] else "digesting"
             elif status in ("awake", "practising") and self.reading:
@@ -573,8 +570,8 @@ class EmberRuntime:
                 "lessons_pending": pending,
                 "last_answer": self.last_answer,
                 "last_thought": self.last_thought,
-                "birth": dict(self.birth_state) if self.birth_state else None,
-                "identity": self.identity or None,
+                "last_question": self.last_question,
+                "listening": self.listening,
                 "genome_hues": [round(x, 4) for x in self.life.dna.genome[:3]],
                 "temperament": self.life.dna.temperament,
                 "mind": {"available": self.mind.available, "error": getattr(self.mind, "error", None)},
@@ -650,13 +647,6 @@ def create_app(cfg: Config | None = None, mind_factory: Callable | None = None,
     @app.post("/api/interrupt")
     def interrupt():
         return {"interrupted": rt.interrupt()}
-
-    @app.post("/api/birth")
-    def birth(body: BirthIn):
-        try:
-            return rt.birth(body.model_dump())
-        except Busy as e:
-            return JSONResponse({"error": str(e), "busy": True}, status_code=409)
 
     @app.post("/api/sleep")
     def sleep():
