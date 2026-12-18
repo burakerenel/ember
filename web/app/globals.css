@@ -24,8 +24,9 @@ main { position: fixed; inset: 0; }
 
 .caption { position: absolute; left: 50%; top: calc(50% + 200px); transform: translateX(-50%);
   width: min(560px, 60vw); text-align: center; pointer-events: none; }
-.status { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 13px;
-  background: rgba(20, 24, 48, 0.6); border: 1px solid rgba(140, 160, 220, 0.2); }
+/* every line under Ember (what it is doing, its thought, its answer) is a subtitle on the same dark band */
+.status { display: inline-block; padding: 3px 10px; border-radius: 6px; font-size: 13px;
+  background: rgba(0, 0, 0, 0.72); border: 1px solid transparent; }
 .status code { margin-left: 8px; font-size: 11px; color: #9aa0b8; }
 .status-thinking { border-color: #7fe3ff; } .status-learning { border-color: #ffd27a; }
 .status-consolidating { border-color: #b48cff; } .status-pruning { border-color: #ff8a6a; }

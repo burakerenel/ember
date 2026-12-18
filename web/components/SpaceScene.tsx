@@ -201,7 +201,7 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
       map: radialTexture(), transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
-    halo.scale.setScalar(5.2);
+    halo.scale.setScalar(4.4);
     ember.add(halo);
 
     const faceMat = new THREE.SpriteMaterial({
@@ -209,10 +209,11 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
       alphaMap: radialTexture("rgba(255,255,255,1)", "rgba(0,0,0,1)"),
     });
     const face = new THREE.Sprite(faceMat);
-    face.scale.setScalar(2.6);
+    face.scale.setScalar(2.1);
     ember.add(face);
 
     const aura = makeAura(2600);
+    aura.scale.setScalar(0.85);
     ember.add(aura);
     const auraU = (aura.material as THREE.ShaderMaterial).uniforms;
     auraU.uPixelRatio.value = renderer.getPixelRatio();
@@ -242,8 +243,9 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
     const sun = mkDot(0xffd27a, 0.55);
     rings.add(orbit, sun);
 
-    // small labels, so the dots read as what they are and not as planets
-    const labels: THREE.Sprite[] = [];  // hidden until the first state places them
+    // small labels that show when the pointer is over a dot or the ring, so the
+    // dots read as what they are and not as planets
+    const labels: THREE.Sprite[] = [];
     const mkLabel = (text: string) => {
       const d = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false }));
       d.renderOrder = 10;
@@ -306,7 +308,12 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
 
     // --- interaction --------------------------------------------------------
     const mouse = new THREE.Vector2();
+    const hover = { x: -1e4, y: -1e4 };
+    const tmpV = new THREE.Vector3();
     const onMove = (e: PointerEvent) => {
+      const r = renderer.domElement.getBoundingClientRect();
+      hover.x = e.clientX - r.left;
+      hover.y = e.clientY - r.top;
       mouse.set(e.clientX / window.innerWidth - 0.5, e.clientY / window.innerHeight - 0.5);
     };
     const onResize = () => {
@@ -361,7 +368,7 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
       (auraU.uColorB.value as THREE.Color).lerp(colB, k);
 
       faceMat.opacity = Math.min(1, look.face);
-      face.scale.setScalar(2.6 * (1 + 0.035 * pulse) * (0.95 + 0.05 * look.face));
+      face.scale.setScalar(2.1 * (1 + 0.035 * pulse) * (0.95 + 0.05 * look.face));
       (halo.material as THREE.SpriteMaterial).color.lerp(colA, k);
       (halo.material as THREE.SpriteMaterial).opacity = 0.18 + 0.25 * look.bright + 0.1 * pulse;
       aura.rotation.y += dt * 0.05;
@@ -387,9 +394,6 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
           putLabel(hiLabel, Math.PI / 2 - hi * Math.PI * 2, 3.6);
           putLabel(loLabel, Math.PI / 2 - lo * Math.PI * 2, 3.6);
         }
-        // the pressure label sits just inside the ring, at the tip of the arc
-        const ta = Math.PI / 2 - shownS * Math.PI * 2;
-        pressureLabel.position.set(Math.cos(ta) * 2.55, Math.sin(ta) * 2.55, 0.05);
         const nearSleep = Math.min(1, Math.max(0, (s.sleep_pressure - lo) / Math.max(0.01, hi - lo)));
         pressureMat.color.setHSL(0.6 - 0.58 * nearSleep, 0.8, 0.6);
         // inner clock (C): midnight at the bottom, noon at the top
@@ -399,7 +403,33 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
         sun.scale.setScalar(s.is_night ? 0.38 : 0.55);
         setLabel(sunLabel, s.is_night ? "İç saat: gece" : "İç saat: gündüz");
         putLabel(sunLabel, a, 3.75);
-        labels.forEach((l) => { l.visible = true; });
+        // hover: the closest dot under the pointer, else the ring itself
+        const rect = renderer.domElement.getBoundingClientRect();
+        const toScreen = (p: THREE.Vector3) => {
+          p.project(camera);
+          return [(p.x + 1) / 2 * rect.width, (1 - p.y) / 2 * rect.height];
+        };
+        const at = (o: THREE.Object3D) => toScreen(o.getWorldPosition(tmpV));
+        let active: THREE.Sprite | null = null;
+        let best = 26;
+        for (const [dot, label] of [[hiDot, hiLabel], [loDot, loLabel], [sun, sunLabel]] as const) {
+          const [x, y] = at(dot);
+          const d = Math.hypot(x - hover.x, y - hover.y);
+          if (d < best) { best = d; active = label; }
+        }
+        if (!active) {
+          rings.updateMatrixWorld();
+          const [cx, cy] = toScreen(rings.localToWorld(tmpV.set(0, 0, 0)));
+          const [rx, ry] = toScreen(rings.localToWorld(tmpV.set(2.95, 0, 0)));
+          const d = Math.hypot(hover.x - cx, hover.y - cy);
+          if (Math.abs(d - Math.hypot(rx - cx, ry - cy)) < 14) {
+            active = pressureLabel;
+            const pa = Math.atan2(-(hover.y - cy), hover.x - cx);
+            pressureLabel.position.set(Math.cos(pa) * 2.55, Math.sin(pa) * 2.55, 0.05);
+          }
+        }
+        labels.forEach((l) => { l.visible = l === active; });
+        renderer.domElement.style.cursor = active ? "help" : "";
       }
 
       // once time speeds up after the prime age, the sky turns faster
