@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import MindView from "@/components/MindView";
 import SpaceScene from "@/components/SpaceScene";
 import type { EmberState } from "@/lib/types";
 
@@ -21,6 +22,7 @@ export default function Home() {
   const [thought, setThought] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [notice, setNotice] = useState("");
+  const [showMind, setShowMind] = useState(false);
   // where the message is: sent, Ember is listening (finishing a step), thinking, answered
   const [phase, setPhase] = useState<"" | "sending" | "listening" | "thinking" | "answered">("");
   const abortRef = useRef<AbortController | null>(null);
@@ -200,12 +202,16 @@ export default function Home() {
           <button className="ghost" onClick={() => fetch("/api/sleep", { method: "POST" })} disabled={!s || s.asleep}>
             Uyut
           </button>
+          <button className="ghost" onClick={() => setShowMind(true)} disabled={!s}>
+            Zihin
+          </button>
         </div>
         {phase && <p className={`phase phase-${phase}`}>{PHASE_TR[phase]}</p>}
         {notice && <p className="notice">{notice}</p>}
         <p className="hint">Geçmiş tutulmaz. Öğrettiğin her bilgi hemen ağırlıklara işlenir, gerisi uykuda.</p>
       </aside>
 
+      {showMind && <MindView onClose={() => setShowMind(false)} />}
     </main>
   );
 }

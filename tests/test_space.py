@@ -321,3 +321,8 @@ def test_thinking_is_split_from_the_answer():
 
 def test_birth_shortcut_is_gone(client):
     assert client.post("/api/birth", json={"age": 5}).status_code in (404, 405)
+
+
+def test_mind_endpoints_without_a_real_model(client):
+    assert client.get("/api/mind/concepts").json()["available"] is False
+    assert client.get("/api/mind/layers").json()["available"] is False

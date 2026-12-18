@@ -94,3 +94,26 @@ def test_meals_come_three_times_a_day():
     assert meal_due(6 / 24, 3, None) is None                       # before breakfast
     due = meal_due(13.2 / 24, 3.26, None)
     assert meal_due(13.9 / 24, 3.28, due) is None                  # lunch already eaten
+
+
+def test_the_mind_view_reads_the_live_model(tmp_path):
+    import threading
+    from ember import mindview
+
+    mind = Mind("newborn", tmp_path / "brain", seed=7)
+    words = mindview.known_words(["Elma bir meyve, kırmızıdır. Armut yeşildir. Kedi miyav der. Köpek havlar."] * 3)
+    assert "elma" in words and "bir" not in words
+    m = mindview.concept_map(mind, words)
+    assert m["available"] and len(m["nodes"]) == len(words) and m["links"]
+    n = m["nodes"][0]
+    assert -1 <= n["x"] <= 1 and 0 <= n["rel"] <= 1 and len(n["near"]) == 5
+    assert n["word"] not in {x["word"] for x in n["near"]}
+
+    watch = mindview.LayerWatch()
+    assert watch.attach(mind.model)
+    watch.on = True
+    "".join(mind.generate("Merhaba", threading.Event(), 0.7, 5))
+    watch.on = False
+    snap = watch.snapshot()
+    assert snap["step"] > 0 and len(snap["layers"]) >= 2
+    assert max(max(r) for r in snap["layers"]) == 1.0

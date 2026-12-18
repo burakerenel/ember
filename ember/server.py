@@ -37,7 +37,7 @@ from .config import Config
 from .corpus import Corpus
 from .dna import DNA
 from . import journal
-from . import feeding
+from . import feeding, mindview
 from .knowledge import ANSWER, THINK, Knowledge, age_lessons
 from .life import Life
 from .mood import joy_after, loneliness, mood
@@ -151,6 +151,8 @@ class EmberRuntime:
         self._callers_lock = threading.Lock()
         self._talk = threading.Lock()          # one answer at a time
         self._pending: list[int] = []          # facts whose training a message cut short
+        self.watch = mindview.LayerWatch()     # the layers lighting up while it thinks
+        self._concepts: tuple[float, dict] | None = None
 
         if tutor_factory is None and cfg.tutor_model.lower() not in ("", "none", "off", "0"):
             from .tutor import Tutor
@@ -500,6 +502,8 @@ class EmberRuntime:
                 self.status, self.last_answer, self.last_thought = "thinking", "", ""
                 self.last_prompt_at = time.time()
                 full = ""
+                model = getattr(self.mind, "model", None)
+                self.watch.on = model is not None and self.watch.attach(model)
                 try:
                     for piece in self.mind.generate(text, stop, temperature, self.cfg.max_new_tokens):
                         full += piece
@@ -511,6 +515,7 @@ class EmberRuntime:
                             yield {"t": answer[len(self.last_answer):]}
                             self.last_answer = answer
                 finally:
+                    self.watch.on = False
                     if self.status == "thinking":
                         self.status = None
                     self.life.busy = False
@@ -530,6 +535,22 @@ class EmberRuntime:
             return True
         self.digest(text)          # no tutor (or no loop running): plain lesson, right now
         return False
+
+    # --- a window into its mind ------------------------------------------------
+    def concept_map(self) -> dict:
+        """The words it has met, placed by its own vectors (cached for a few seconds)."""
+        if self._concepts and time.time() - self._concepts[0] < 10:
+            return self._concepts[1]
+        age = max(1.0, self.life.age_years)
+        with self.lock:
+            texts = [f"{l['prompt']} {l['answer']}" for l in self.life.memory.lessons()]
+        rng_texts = [" ".join(self.knowledge.sample(age)) for _ in range(80)]
+        rng_texts += [" ".join(self.corpus.sample()) for _ in range(80)]
+        words = mindview.known_words(texts * 3 + rng_texts)
+        m = mindview.concept_map(self.mind, words)
+        if m.get("nodes"):
+            self._concepts = (time.time(), m)
+        return m
 
     def force_sleep(self) -> None:
         with self.lock:
@@ -643,6 +664,14 @@ def create_app(cfg: Config | None = None, mind_factory: Callable | None = None,
 
         return StreamingResponse(sse(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.get("/api/mind/concepts")
+    def concepts():
+        return rt.concept_map()
+
+    @app.get("/api/mind/layers")
+    def layers():
+        return rt.watch.snapshot()
 
     @app.post("/api/interrupt")
     def interrupt():

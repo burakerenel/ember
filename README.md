@@ -79,6 +79,7 @@ ember/
   memory.py      SQLite memory store, importance scoring, recall, pruning
   curriculum.py  the stage of life for each age (nothing gates it)
   knowledge.py   age-appropriate lessons with a line of reasoning; its age
+  mindview.py    the mind window: concept map from its own vectors, live layer activity
   feeding.py     meals: least-sure concept, its own question, the parent's answer, measured reward
   corpus.py      simple Turkish/English sentences and dialogs for the newborn brain
   newborn.py     builds a brain from zero: its own tokenizer and a tiny Llama
@@ -111,6 +112,8 @@ Awake and alone, Ember **feeds** at mealtimes (see above) and otherwise **practi
 - On the right is a single prompt box. There is no conversation view and no history: each prompt is the whole context, so whatever Ember knows has to be in its weights. **Durdur** interrupts an answer; a new prompt does too. **Uyut** puts it to bed.
 
 **How it learns.** Questions teach nothing by themselves. After every answer the parent model reads what you wrote. Any fact in it becomes question and answer pairs ("Babanın adı Hamza." becomes "Babanın adı ne?" → "Babamın adı Hamza."). Those are trained into the weights at once: Ember stops talking, trains, saves the model and carries on, and the answer comes from the weights afterwards. Plain remarks wait for the next sleep, where they are trained in together with a rehearsal of older lessons, and after three nights the text of a lesson is pruned so that only the change in the weights remains. Facts about who it is stay as lessons and are rehearsed. While awake and idle, Ember also practises a little on its curriculum and corpus. The grown model is saved in the data volume (`/data/brain_<id>/`) and loaded again on restart.
+
+**Its mind, live.** The **Zihin** button opens a window into the running model; nothing is copied or stored for it. The **concept map** places the words Ember has met by its own vectors (the model's last hidden state for each word): words it sees as close in meaning sit together and are linked to their nearest neighbours. Click a word to see its nearest concepts and how sure Ember is of it. A newborn's map is a scatter; related words move together as it learns. **Layers** shows each layer of the model lighting up, token by token, while Ember thinks.
 
 **Writing to it while it is busy.** You can always write; a message is never refused. If Ember is in the middle of learning, a meal or practice, a reflex makes it finish the step it is on, save its weights and turn to you. The interface shows where your message is: sending, "dinliyor, birazdan bakacak" while it finishes that step (a few seconds), thinking, answered. Whatever it was learning is finished after it has answered, and a meal cut short is eaten later. Even a deep sleep is interrupted, though it wakes up grumpier. The turning is a coded reflex, the way a fly's escape reflex is innate. What it says when it turns to you is not coded: those words come from its weights, learned like everything else it says.
 

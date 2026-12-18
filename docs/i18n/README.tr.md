@@ -80,6 +80,7 @@ ember/
   memory.py      SQLite memory, importance, recall, pruning
   curriculum.py  the stage of life for each age (nothing gates it)
   knowledge.py   age-appropriate lessons with reasoning; its age
+  mindview.py    the mind window: concept map, live layers
   feeding.py     meals: least-sure concept, own question, parent's answer, measured reward
   corpus.py      simple Turkish/English sentences for the newborn brain
   newborn.py     a brain from zero: own tokenizer + tiny Llama
@@ -109,6 +110,8 @@ Uyanık ve yalnızken Ember öğün vakti **beslenir** (yukarıda), diğer zaman
 - Sağda tek bir yazı kutusu var. Sohbet ekranı ve geçmiş yok: her yazı tek başına bağlamdır, Ember'in bildiği her şey ağırlıklarında olmak zorunda. **Durdur** cevabı keser, yeni bir yazı da keser. **Uyut** onu yatırır.
 
 **Nasıl öğrenir.** Sorular tek başına bir şey öğretmez. Her cevaptan sonra ebeveyn model yazdığını okur. İçindeki her bilgi soru-cevap çiftlerine dönüşür ("Babanın adı Hamza." → "Babanın adı ne?" / "Babamın adı Hamza."). Bunlar hemen ağırlıklara işlenir: Ember konuşmayı bırakır, eğitilir, modeli kaydeder ve devam eder; sonra cevap ağırlıklardan gelir. Sıradan sözler bir sonraki uykuda eski derslerin tekrarıyla birlikte öğrenilir, üç geceden sonra dersin metni budanır. Kim olduğuna dair bilgiler ders olarak kalır ve tekrar edilir. Uyanık ve boşken müfredatından biraz çalışır. Büyüyen model veri biriminde saklanır ve yeniden açılışta yüklenir.
+
+**Zihni, canlı.** **Zihin** düğmesi çalışan modelin içine bir pencere açar; bunun için hiçbir şey kopyalanmaz ya da saklanmaz. **Kavram haritası** Ember'in karşılaştığı kelimeleri kendi vektörlerine göre yerleştirir (modelin her kelime için son gizli katmanı): anlamca yakın gördüğü kelimeler yan yana durur, en yakınlarına bağlanır. Bir kelimeye tıklayınca en yakın kavramları ve Ember'in o kelimeden ne kadar emin olduğu görünür. Yeni doğanın haritası dağınıktır, öğrendikçe ilgili kelimeler birbirine yaklaşır. **Katmanlar** Ember düşünürken modelin her katmanının kelime kelime nasıl yandığını gösterir.
 
 **Meşgulken ona yazmak.** Her zaman yazabilirsin, hiçbir mesaj geri çevrilmez. Ember öğrenmenin, bir öğünün ya da çalışmanın ortasındaysa bir refleks onu o adımı bitirmeye, ağırlıklarını kaydetmeye ve sana dönmeye yöneltir. Arayüz mesajının nerede olduğunu gösterir: gönderiliyor, o adımı bitirirken "dinliyor, birazdan bakacak" (birkaç saniye), düşünüyor, cevapladı. Öğrenmekte olduğunu cevap verdikten sonra tamamlar, yarım kalan öğünü sonra yer. Derin uykudan bile uyanır, ama daha huysuz uyanır. Dönmek kodlanmış bir reflekstir, tıpkı sineğin kaçış refleksinin doğuştan olması gibi. Sana dönünce ne dediği ise kodlanmış değil: o kelimeler ağırlıklarından gelir, söylediği her şey gibi öğrenilmiştir.
 
