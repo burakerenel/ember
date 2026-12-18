@@ -3,6 +3,9 @@ export type MoodKey = "asleep" | "stressed" | "sad" | "tired" | "happy" | "curio
 export type Status =
   | "awake"
   | "practising"
+  | "exploring"
+  | "orienting"
+  | "startled"
   | "thinking"
   | "learning"
   | "consolidating"
@@ -49,4 +52,11 @@ export interface EmberState {
   genome_hues: number[];
   mind: { available: boolean; error: string | null };
   seconds_per_day: number;
+  hunger?: number;
+  brain_version?: number | null;
+  thermal?: { celsius: number | null; preferred: number; tolerance: number; warm: number; cool: number };
+  antenna?: { scent: number; strange: number; familiar: number; loud: number };
+  eye?: { facets: number[]; looming: number; drift: number };
+  avoid?: { text: string; level: number; count: number; lasting: boolean }[];
+  explore?: number;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import BrainView from "@/components/BrainView";
 import MindView from "@/components/MindView";
 import SpaceScene from "@/components/SpaceScene";
 import type { EmberState } from "@/lib/types";
@@ -22,7 +23,24 @@ export default function Home() {
   const [thought, setThought] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [notice, setNotice] = useState("");
-  const [showMind, setShowMind] = useState(false);
+  const [showMind, setShowMind] = useState<false | "map" | "brain">(false);
+  // smell and hearing: while typing, the draft (only smelled, never kept) and the gaps between keys
+  const keysRef = useRef<number[]>([]);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onType = useCallback((draft: string) => {
+    keysRef.current.push(performance.now());
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    typingTimer.current = setTimeout(() => {
+      const t = keysRef.current;
+      keysRef.current = t.slice(-1);
+      const gaps = t.slice(1).map((x, i) => (x - t[i]) / 1000);
+      fetch("/api/typing", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ draft, gaps }),
+      }).catch(() => undefined);
+    }, 400);
+  }, []);
   // where the message is: sent, Ember is listening (finishing a step), thinking, answered
   const [phase, setPhase] = useState<"" | "sending" | "listening" | "thinking" | "answered">("");
   const abortRef = useRef<AbortController | null>(null);
@@ -161,6 +179,56 @@ export default function Home() {
                 </dd>
               </span>
             ))}
+            {s.thermal && (
+              <>
+                <dt>Sıcaklık</dt>
+                <dd title={`sevdiği ${s.thermal.preferred}°C, hoşgörüsü ±${s.thermal.tolerance}°C (DNA)`}>
+                  {s.thermal.celsius == null
+                    ? "hissedemiyor (sensör yok)"
+                    : `${s.thermal.celsius}°C, sevdiği ${s.thermal.preferred}°C`}
+                  {s.thermal.warm > 0.05 && " · sıcak geliyor"}
+                  {s.thermal.cool > 0.05 && " · serin"}
+                </dd>
+              </>
+            )}
+            {s.hunger != null && (
+              <>
+                <dt>Açlık</dt>
+                <dd><span className="bar"><span style={{ width: pct(s.hunger) }} /></span></dd>
+              </>
+            )}
+            {s.antenna && (
+              <>
+                <dt>Koku · ritim</dt>
+                <dd className="small">
+                  koku {pct(s.antenna.scent)} · {s.antenna.strange > s.antenna.familiar ? "yabancı ritim" : "tanıdık ritim"}
+                </dd>
+              </>
+            )}
+            {s.eye && s.eye.facets.length > 0 && (
+              <>
+                <dt>Göz</dt>
+                <dd>
+                  <span className="eye" title={`gölge ${s.eye.looming}, kayma ${s.eye.drift}`}>
+                    {s.eye.facets.map((v, i) => (
+                      <i key={i} style={{ opacity: 0.15 + 0.85 * v }} />
+                    ))}
+                  </span>
+                </dd>
+              </>
+            )}
+            {s.explore != null && (
+              <>
+                <dt>Keşif isteği</dt>
+                <dd><span className="bar"><span style={{ width: pct(s.explore) }} /></span></dd>
+              </>
+            )}
+            {s.avoid && s.avoid.length > 0 && (
+              <>
+                <dt>Uzak durduğu</dt>
+                <dd className="small">{s.avoid.slice(0, 2).map((a) => a.text + (a.lasting ? " (kalıcı)" : "")).join(", ")}</dd>
+              </>
+            )}
             <dt>Öğrenme payı</dt>
             <dd>{pct(s.capacity)} kaldı</dd>
             <dt>Bekleyen ders</dt>
@@ -170,6 +238,11 @@ export default function Home() {
           </dl>
         ) : (
           <p className="small">{offline ? "Ember'e ulaşılamıyor." : "Bağlanıyor…"}</p>
+        )}
+        {s && (
+          <button className="brain-open" onClick={() => setShowMind("brain")} title="Sinek beynini büyüt">
+            <BrainView compact />
+          </button>
         )}
         {s && !s.mind.available && (
           <p className="warn">Dil modeli yüklenmedi: {s.mind.error ?? "bilinmiyor"}</p>
@@ -181,7 +254,7 @@ export default function Home() {
           <div className={`status status-${s.status}`}>
             {s.status_label}
             {s.learn_progress != null && ` ${pct(s.learn_progress)}`}
-            {(s.status === "practising" || s.status === "feeding") && s.activity_detail && <code>{s.activity_detail}</code>}
+            {(s.status === "practising" || s.status === "feeding" || s.status === "exploring") && s.activity_detail && <code>{s.activity_detail}</code>}
           </div>
           {shownThought && <p className="thought"><span>düşünüyor: {shownThought}</span></p>}
           {shownAnswer && <p className="answer"><span>{shownAnswer}</span></p>}
@@ -191,7 +264,10 @@ export default function Home() {
       <aside className="panel">
         <textarea
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            onType(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -212,7 +288,7 @@ export default function Home() {
           <button className="ghost" onClick={() => fetch("/api/sleep", { method: "POST" })} disabled={!s || s.asleep}>
             Uyut
           </button>
-          <button className="ghost" onClick={() => setShowMind(true)} disabled={!s}>
+          <button className="ghost" onClick={() => setShowMind("map")} disabled={!s}>
             Zihin
           </button>
         </div>
@@ -221,7 +297,7 @@ export default function Home() {
         <p className="hint">Geçmiş tutulmaz. Öğrettiğin her bilgi hemen ağırlıklara işlenir, gerisi uykuda.</p>
       </aside>
 
-      {showMind && <MindView onClose={() => setShowMind(false)} />}
+      {showMind && <MindView start={showMind} onClose={() => setShowMind(false)} />}
     </main>
   );
 }

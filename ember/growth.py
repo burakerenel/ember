@@ -160,13 +160,18 @@ class Brain:
         return sum(ls) / len(ls) if ls else None
 
     # --- the night ------------------------------------------------------------------------
-    def night(self, traces: list[tuple[str, str]], replay: list[tuple[str, str]], stop=None) -> dict:
-        """Measure, prune, grow. Returns what happened (also kept in the record's events)."""
+    def night(self, traces: list[tuple[str, str]], replay: list[tuple[str, str]], stop=None,
+              usual: float | None = None) -> dict:
+        """Measure, prune, grow. Returns what happened (also kept in the record's events).
+        ``usual`` is how surprising new answers usually are to it (taste's running
+        mean); replay is its own words, so its loss is no fair yardstick."""
         g, rec = self.genes, self.load()
         acts = self._activity_over(replay + traces)
         new = self._mean_loss(traces) if traces else None
-        old = self._mean_loss(replay) if replay else None
-        novelty = (new / old) if (new and old) else 1.0
+        old = usual                     # no yardstick yet: no evidence of crowding from novelty
+        # 1 when today's answers surprise it as much as usual; bounded, so a tiny
+        # yardstick (it has heard little yet) cannot blow up into runaway growth
+        novelty = (2 * new / (new + old)) if (new and old) else 1.0
         quiet_share, pruned, use, cuts = [], 0, {}, {}
         for li, a in enumerate(acts):
             info = rec["layers"][li]

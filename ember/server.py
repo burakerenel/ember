@@ -163,6 +163,7 @@ class EmberRuntime:
         self._stop: threading.Event | None = None
         self._train_thread: threading.Thread | None = None
         self._dreamt_night = -1
+        self._grown_night = -1
         self._running = threading.Event()
         self._face_cache: dict = {}
         self._inbox: "queue.Queue[str]" = queue.Queue()
@@ -543,10 +544,12 @@ class EmberRuntime:
             self._dreamt_night = -1            # woken before it could dream: next night
             return
         brain = self.brain()
-        if brain is not None:
+        if brain is not None and self._grown_night != self.life.nights:
+            self._grown_night = self.life.nights       # measured and grown once a night, even if woken
             try:
                 ev = brain.night([(t["prompt"], t["answer"]) for t in traces],
-                                 [(r["prompt"], r["answer"]) for r in replay], stop=self.calling)
+                                 [(r["prompt"], r["answer"]) for r in replay], stop=self.calling,
+                                 usual=self._taste_base or self._surprise_base)
                 self.life._emit("brain", **{k: v for k, v in ev.items() if k != "at"})
             except Exception:
                 log.exception("growth failed")

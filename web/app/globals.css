@@ -99,3 +99,22 @@ button.link { padding: 0; }
 .chem-dopamine span { background: #ffd27a; }
 .chem-octopamine span { background: #7fe3ff; }
 .chem-unease span { background: #ff8a6a; }
+
+/* the fly brain: innate core amber, what grew after birth magenta */
+.brain { display: flex; flex-direction: column; gap: 10px; }
+.brain canvas { width: 100%; height: auto; background: rgba(0, 0, 0, 0.25); border-radius: 8px; }
+.brain-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+.brain-head strong { font-size: 18px; color: #ff9ae4; }
+.brain .key::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.brain .key.core::before { background: rgb(255, 196, 90); }
+.brain .key.grown::before { background: rgb(255, 70, 200); }
+.brain.compact .brain-head { font-size: 11px; gap: 8px; }
+.brain.compact .brain-head strong { font-size: 13px; }
+.brain-side ul { margin: 0; padding-left: 18px; }
+button.link.on { color: #fff; text-decoration: underline; }
+button.brain-open { display: block; width: 100%; margin-top: 10px; padding: 0; background: none; border: none; cursor: zoom-in; text-align: left; color: inherit; }
+.eye { display: inline-flex; flex-wrap: wrap; gap: 1px; max-width: 160px; }
+.eye i { width: 4px; height: 8px; background: #9fe0ff; border-radius: 1px; }
+.status-orienting { color: #b9f2c9; }
+.status-startled { color: #ff8a6a; }
+.status-exploring { color: #9fe0ff; }

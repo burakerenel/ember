@@ -458,7 +458,7 @@ def test_typing_is_smelled_and_heard_not_kept(client):
     r = client.post("/api/typing", json={"draft": "", "gaps": [0.02, 0.03, 0.02]}).json()
     assert r["strange"] > 0.5                                   # a much faster song is strange
     st = client.get("/api/state").json()
-    assert st["status"] == "orienting" and "antenna" in st
+    assert st["status"] in ("orienting", "startled") and "antenna" in st   # a strange song can make it flinch
     assert "Senin adın" not in json.dumps(rt.antenna.to_json())    # the draft is not kept
 
 

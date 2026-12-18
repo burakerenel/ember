@@ -4,6 +4,7 @@
 // a concept map from its own word vectors, and its layers lighting up as it thinks.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import BrainView from "@/components/BrainView";
 
 type Near = { word: string; sim: number };
 type Node = { id: number; word: string; x: number; y: number; sure: number; rel: number; near: Near[] };
@@ -13,8 +14,8 @@ type Layers = { available: boolean; thinking: boolean; step: number; age: number
 const W = 900;
 const H = 620;
 
-export default function MindView({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<"map" | "layers">("map");
+export default function MindView({ onClose, start = "map" }: { onClose: () => void; start?: "map" | "layers" | "brain" }) {
+  const [tab, setTab] = useState<"map" | "layers" | "brain">(start);
   const [map, setMap] = useState<Concepts | null>(null);
   const [loading, setLoading] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
@@ -82,6 +83,9 @@ export default function MindView({ onClose }: { onClose: () => void }) {
           <button className={tab === "layers" ? "on" : "ghost"} onClick={() => setTab("layers")}>
             Katmanlar
           </button>
+          <button className={tab === "brain" ? "on" : "ghost"} onClick={() => setTab("brain")}>
+            Sinek beyni
+          </button>
         </nav>
         <button className="ghost" onClick={onClose} aria-label="Kapat">
           Kapat
@@ -147,6 +151,12 @@ export default function MindView({ onClose }: { onClose: () => void }) {
             )}
             <button className="ghost" onClick={loadMap} disabled={loading}>Yenile</button>
           </aside>
+        </div>
+      )}
+
+      {tab === "brain" && (
+        <div className="mind-body layers">
+          <BrainView />
         </div>
       )}
 
