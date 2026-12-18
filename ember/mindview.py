@@ -2,8 +2,10 @@
 
 Two views:
 
-* **Concept map.** The words Ember has met (in its lessons, its curriculum and
-  the language it hears) placed by meaning. Each word's vector is the model's
+* **Concept map.** The words Ember's own weights expect most (the model's next
+  word after a few plain openings, read in one forward pass each) placed by
+  meaning. No list of lessons is read: if a word is on the map, it is because
+  the weights put it there. Each word's vector is the model's
   own last hidden state for that word, so the map is what Ember's weights make
   of the word right now. Two words that sit close have vectors that point the
   same way; each word is linked to its nearest neighbours. "Sure" is how well
@@ -35,6 +37,47 @@ def known_words(texts: list[str], limit: int = 120) -> list[str]:
     """The words Ember meets most often, lower case, without little function words."""
     counts = Counter(w.lower() for t in texts for w in WORD.findall(t))
     return [w for w, _ in counts.most_common(limit * 2) if w not in STOP][:limit]
+
+
+OPENINGS = ("User:", "Assistant:", "User: Senin adın ne?\nAssistant:", "User: Bu ne?\nAssistant:",
+            "User: Babanın adı ne?\nAssistant:", "User: Neden?\nAssistant:", "Assistant: Ben",
+            "User: What is it?\nAssistant:")
+
+
+def expected_words(mind, limit: int = 120, openings=OPENINGS, top: int = 400, timeout: float = 4.0) -> list[str]:
+    """The whole words Ember's weights expect most right after a few plain openings.
+
+    For each opening the model's next-token distribution is read once; tokens that
+    start a word and are a word by themselves (letters only, 3 or more) are kept,
+    ranked by the highest probability any opening gave them."""
+    if not getattr(mind, "available", False) or getattr(mind, "tok", None) is None:
+        return []
+    import torch
+
+    if not mind.lock.acquire(timeout=timeout):
+        return []
+    try:
+        tok, model = mind.tok, mind.model
+        best: dict[str, float] = {}
+        with torch.no_grad():
+            model.eval()
+            for text in openings:
+                ids = tok(text, add_special_tokens=False)["input_ids"]
+                if tok.bos_token_id is not None:
+                    ids = [tok.bos_token_id] + ids
+                out = model(input_ids=torch.tensor([ids], device=mind.device))
+                p = torch.softmax(out.logits[0, -1].float(), -1)
+                vals, idx = p.topk(min(top, p.shape[-1]))
+                for v, i in zip(vals.tolist(), idx.tolist()):
+                    piece = tok.decode([i])
+                    if not piece.startswith(" "):
+                        continue                   # the middle of a word
+                    w = piece.strip().lower()
+                    if WORD.fullmatch(w) and w not in STOP and v > best.get(w, 0.0):
+                        best[w] = v
+    finally:
+        mind.lock.release()
+    return [w for w, _ in sorted(best.items(), key=lambda x: -x[1])][:limit]
 
 
 def _layers(model):

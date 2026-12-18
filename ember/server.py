@@ -12,9 +12,10 @@ Talking to Ember:
   its weights. A new prompt or ``POST /api/interrupt`` cuts the answer short.
 * After the answer, the tutor model reads what you wrote (see ``tutor.py``) and
   turns every fact in it (its name, its father's name, anything) into question
-  and answer pairs. Those are trained into the weights at once: Ember stops
-  talking, the model trains, merges and saves, and it can answer again. Plain
-  remarks are learned in the next sleep and later pruned as text.
+  and answer pairs. They are kept as short-term traces in RAM
+  (``hippocampus.py``) and pressed into the weights at once; in the night every
+  trace of the day is trained in again with replay the model makes up itself,
+  and then let go. What Ember knows lives only in its weights.
 * ``POST /api/sleep``    put Ember to bed now.
 * ``GET  /api/state``    everything the scene shows: age, time speed, mood,
   sleep pressure (S), inner clock (C), what it is doing right now.
@@ -38,12 +39,13 @@ from .corpus import Corpus
 from .dna import DNA
 from . import journal
 from . import feeding, mindview
+from .activity import AWAKE, CONSOLIDATING, FEEDING, LEARNING, PRACTISING, SLEEPING, THINKING
 from .chemistry import LABELS_TR as CHEM_TR, Chemistry
 from .knowledge import ANSWER, THINK, Knowledge, age_lessons
 from .life import Life
 from .mood import joy_after, loneliness, mood
 from .nebula import render_face
-from .teach import Lesson, understand
+from .teach import Lesson, format_prompt, understand
 
 log = logging.getLogger("ember.server")
 
@@ -57,8 +59,10 @@ STATUS_TR = {
 }
 
 
-class Busy(Exception):
-    pass
+# Questions Ember asks itself in its sleep to replay who it is. Only the
+# questions are here; the answers come from its own weights.
+SELF_PROBES = ("Senin adın ne?", "Adın ne?", "Babanın adı ne?", "Annenin adı ne?", "Ben kimim?",
+               "Kaç yaşındasın?", "What is your name?")
 
 
 try:  # the web API is optional; the life loop and GUI work without FastAPI
@@ -122,8 +126,7 @@ class EmberRuntime:
             # a quick restart: carry on where the body was
             b = self.life.body
             b.fatigue, b.asleep, b.stress = body["fatigue"], body["asleep"], body.get("stress", 0.0)
-            if b.asleep:
-                self.life.sleep_phase, self.life.activity = "rest", "sleeping"
+            self.life.doing.reset(SLEEPING if b.asleep else AWAKE)
         elif dna is not None:
             self.life.settle()      # a continued life: sleep pressure in step with the inner clock
         self._save_state()
@@ -138,7 +141,6 @@ class EmberRuntime:
         self.last_thought = ""
 
         self.lock = threading.RLock()          # guards life/body
-        self.status: str | None = None         # thinking / learning, on top of life.activity
         self.learn_progress = 0.0
         self.learn_loss: float | None = None
         self.last_answer = ""
@@ -150,8 +152,9 @@ class EmberRuntime:
         self._face_cache: dict = {}
         self._inbox: "queue.Queue[str]" = queue.Queue()
         self._reading = 0                      # messages the tutor is still reading
-        # The turning reflex: a message is never refused. It sets ``calling``, every
-        # training loop stops after the step it is on and saves, and Ember turns to it.
+        # The turning reflex: a message is never refused. It sets ``calling``; the
+        # activity Ember is in (life.doing) finishes the step it is on, saves and
+        # ends, and only then does Ember start thinking about the message.
         self.calling = threading.Event()
         self._callers = 0
         self._callers_lock = threading.Lock()
@@ -223,84 +226,81 @@ class EmberRuntime:
             time.sleep(self.life.body.beat_interval if self.realtime else 0.01)
 
     def _play(self) -> None:
-        """Awake and idle. At meal times Ember feeds: it asks its own question about
+        """Awake and free. At meal times Ember feeds: it asks its own question about
         what it is least sure of (see ``feeding.py``). In between, a newborn brain
-        goes over its age's lessons, simple language and what it knows, a few steps
-        at a time. It never spends the learning budget all the way: when capacity
-        runs out it rests."""
+        goes over its age's lessons, simple language and today's short-term traces,
+        a few steps at a time. It never spends the learning budget all the way:
+        when capacity runs out it rests."""
         n = 0
         while self._running.is_set():
             time.sleep(4.0 if self.realtime else 0.05)
             life = self.life
-            if (self.status or self.learning or life.busy or life.body.asleep or self.calling.is_set()
+            if (not life.doing.free or life.body.asleep or self.calling.is_set() or self._pending
                     or life.body.capacity < 0.1 or not self.mind.available):
                 continue
             age = max(1.0, life.age_years)
-            known = [(l["prompt"], l["answer"]) for l in life.memory.lessons() if l["kind"] in ("fact", "identity")]
             meal = feeding.meal_due(life.clock.day_phase(), life.clock.days_lived(), self.last_meal)
             if meal is not None and self.tutor is not None and getattr(self.tutor, "available", False):
-                self.feed(meal, known, age)
+                self.feed(meal, age=age)
                 continue
             if not getattr(self.mind, "full_train", False):
                 continue
             rng = random.Random()
+            today = [(t["prompt"], t["answer"]) for t in life.hippocampus.traces()]
 
             def sample():
                 r = rng.random()
-                if known and r < 0.15:
-                    return rng.choice(known)
+                if today and r < 0.15:
+                    return rng.choice(today)       # going over what it heard today
                 if r < 0.5:
                     q, a = self.knowledge.sample(age)
                     # sometimes it overhears the whole exchange: that is how it learns to ask
                     return feeding.overheard(q, a) if rng.random() < 0.2 else (q, a)
                 return self.corpus.sample()
 
-            n += 1
             topic = self.knowledge.sample(age)[0]
-            life.practising, life.activity_detail = True, topic[:80]
-            try:
-                keen = 1.0 + self.chem.dopamine                      # a recent good question: it practises harder
-                loss = self.mind.fit(sample, steps=4, lr=self.cfg.learn_lr * 0.5 * keen, save=(n % 50 == 0),
-                                     stop=self.calling)
-                if n % 50 == 0:
-                    life._emit("practised", rounds=50, loss=round(loss, 4) if loss else None)
-            except Exception:
-                log.exception("idle learning failed")
-            finally:
-                life.practising = False
+            with life.doing.doing(PRACTISING, topic[:80]) as ok:
+                if not ok:
+                    continue
+                n += 1
+                try:
+                    keen = 1.0 + self.chem.dopamine                  # a recent good question: it practises harder
+                    loss = self.mind.fit(sample, steps=4, lr=self.cfg.learn_lr * 0.5 * keen,
+                                         save=(n % 50 == 0), stop=self.calling)
+                    if n % 50 == 0:
+                        life._emit("practised", rounds=50, loss=round(loss, 4) if loss else None)
+                except Exception:
+                    log.exception("idle learning failed")
 
-    def feed(self, meal: tuple[int, int] | None = None, known: list | None = None,
-             age: float | None = None) -> "feeding.Meal | None":
-        """One meal: Ember asks its own question and learns from the parent's answer."""
+    def feed(self, meal: tuple[int, int] | None = None, age: float | None = None) -> "feeding.Meal | None":
+        """One meal: Ember asks its own question and learns from the parent's answer.
+        The concept it asks about is the one its weights are least sure of."""
         life = self.life
         age = max(1.0, life.age_years) if age is None else age
-        if known is None:
-            known = [(l["prompt"], l["answer"]) for l in life.memory.lessons() if l["kind"] in ("fact", "identity")]
         rng = random.Random()
-        candidates = list(known[-6:]) + [self.knowledge.sample(age) for _ in range(6)]
-        self.status = "feeding"
-        life.practising, life.activity_detail = True, ""
-        try:
-            def asked(q: str) -> None:
-                self.last_question = life.activity_detail = q
+        today = [(t["prompt"], t["answer"]) for t in life.hippocampus.traces() if t["prompt"]][:6]
+        candidates = today + [self.knowledge.sample(age) for _ in range(12 - len(today))]
+        m = None
+        with life.doing.doing(FEEDING) as ok:
+            if not ok:
+                return None
+            try:
+                def asked(q: str) -> None:
+                    self.last_question = q
+                    life.doing.note(q)
 
-            m = feeding.feed(self.mind, self.tutor, candidates, age, rng, lr=self.cfg.learn_lr,
-                             on_question=asked, stop=self.calling)
-        except Exception:
-            log.exception("feeding failed")
-            m = None
-        finally:
-            life.practising = False
-            if self.status == "feeding":
-                self.status = None
+                m = feeding.feed(self.mind, self.tutor, candidates, age, rng, lr=self.cfg.learn_lr,
+                                 on_question=asked, stop=self.calling)
+            except Exception:
+                log.exception("feeding failed")
         if meal is not None and not self.calling.is_set():
             self.last_meal = meal              # a meal cut short by a message is eaten later
         if m is not None:
             self.last_question = m.question
             if m.answer:
-                with self.lock:
-                    ids = life.memory.add_lessons([Lesson("teaching", m.question, m.answer, 0.6)])
-                    life.memory.mark_trained(ids)      # already in the weights; pruned as text later
+                # already pressed into the weights; the trace is slept on tonight
+                ids = life.hippocampus.add([Lesson("teaching", m.question, m.answer, 0.6)])
+                life.hippocampus.mark_trained(ids)
             dopamine = None
             if m.after is not None and m.before > 0 and m.after < m.before:
                 # dopamine: how much less surprised the answer left it
@@ -320,13 +320,13 @@ class EmberRuntime:
         life.listeners.append(write)
 
     def _refresh_age_lessons(self) -> None:
-        """'How old are you?' changes every year: rewrite that lesson for tonight."""
+        """'How old are you?' changes every year: tonight it hears its age again."""
         pairs = age_lessons(int(self.life.age_years))
-        self.life.memory.add_lessons([Lesson("fact", q, a, 1.0, k) for k, q, a in pairs])
+        self.life.hippocampus.add([Lesson("fact", q, a, 1.0, k) for k, q, a in pairs])
 
     # --- sleep hooks -----------------------------------------------------------
     def _consolidate(self) -> bool:
-        """Called every asleep beat in the consolidate phase. True when finished."""
+        """Called every beat while consolidating. True when finished."""
         t = self._train_thread
         if t is not None and t.is_alive():
             return False
@@ -336,22 +336,61 @@ class EmberRuntime:
             return False                       # someone is talking to it; it is waking up
         self._dreamt_night = self.life.nights
         self._refresh_age_lessons()
-        new = self.life.memory.lessons(untrained_only=True)
+        new = self.life.hippocampus.traces(waiting_only=True)
         if not new or not self.mind.available:
             return True
-        old = [l for l in self.life.memory.lessons() if l["trained"] > 0]
-        rehearse = [l for l in old if l["kind"] in ("identity", "fact")]
-        others = [l for l in old if l["kind"] not in ("identity", "fact")]
-        rehearse += random.sample(others, min(len(others), 2 * len(new)))
-        self._train_thread = threading.Thread(target=self._train, args=(new + rehearse, self.cfg.learn_epochs),
-                                              kwargs={"stop": self.calling}, daemon=True, name="ember-dream")
+        self._train_thread = threading.Thread(target=self._dream, args=(new,), daemon=True, name="ember-dream")
         self._train_thread.start()
         return False
 
-    def _prune(self) -> int:
-        return self.life.memory.prune_lessons()
+    def _dream(self, traces: list[dict]) -> None:
+        """The night: the day's traces go into the weights, mixed with replay the
+        weights make up themselves, so old knowledge is not washed out."""
+        replay = self._replay(min(24, 2 * len(traces) + 4))
+        if self.calling.is_set():
+            self._dreamt_night = -1            # woken before it could dream: next night
+            return
+        if not self._train(traces + replay, self.cfg.learn_epochs, stop=self.calling, consolidate=True):
+            self._dreamt_night = -1
 
-    def _train(self, lessons: list[dict], epochs: int, stop: threading.Event | None = None) -> bool:
+    def _replay(self, n: int) -> list[dict]:
+        """Generative replay (pseudo-rehearsal): Ember asks itself questions (who it
+        is, its age's curriculum, questions its own weights come up with) and
+        answers them with its own weights. The answers it is surest of are trained
+        in with the new traces, so the night keeps what the cortex already knows.
+        Nothing is read from an archive: there is none."""
+        gen, score = getattr(self.mind, "continue_text", None), getattr(self.mind, "loss", None)
+        if gen is None or n <= 0:
+            return []
+        age = max(1.0, self.life.age_years)
+        questions = list(SELF_PROBES) + [self.knowledge.sample(age)[0] for _ in range(n // 2)]
+        for _ in range(n // 2):
+            q = feeding.clean_question("", gen("User:", max_new_tokens=16))
+            if len(q) > 3 and q.endswith("?"):
+                questions.append(q)
+        scored = []
+        for q in dict.fromkeys(questions):
+            if self.calling.is_set():
+                break
+            try:
+                a = " ".join(gen(format_prompt(q), max_new_tokens=32).split())
+                if len(a) < 2:
+                    continue
+                loss = score(q, a) if score else None
+            except Exception:
+                log.exception("replay failed")
+                continue
+            scored.append((loss if loss is not None else 0.0, q, a))
+        scored.sort(key=lambda x: x[0])        # the answers it is surest of first
+        keep = scored[:max(1, len(scored) // 2)][:n]
+        return [{"id": None, "kind": "replay", "prompt": q, "answer": a} for _, q, a in keep]
+
+    def _prune(self) -> int:
+        """The traces that are in the weights now are let go from RAM."""
+        return self.life.hippocampus.let_go()
+
+    def _train(self, lessons: list[dict], epochs: int, stop: threading.Event | None = None,
+               consolidate: bool = False) -> bool:
         """Train lessons into the weights. False if a message cut it short (after a whole step)."""
         self.learn_progress, self.learn_loss = 0.0, None
 
@@ -359,6 +398,7 @@ class EmberRuntime:
             self.learn_progress, self.learn_loss = frac, loss
 
         pairs = [(l["prompt"], l["answer"]) for l in lessons]
+        ids = [l["id"] for l in lessons if l.get("id") is not None]
         try:
             if stop is not None and "stop" in inspect.signature(self.mind.learn).parameters:
                 self.learn_loss = self.mind.learn(pairs, epochs=epochs, lr=self.cfg.learn_lr,
@@ -368,27 +408,30 @@ class EmberRuntime:
             if stop is not None and stop.is_set():
                 self.life._emit("paused", lessons=len(lessons))
                 return False
-            with self.lock:
-                self.life.memory.mark_trained([l["id"] for l in lessons])
-                self.life._emit("learned", lessons=len(lessons), loss=self.learn_loss)
+            if consolidate:
+                self.life.hippocampus.mark_consolidated(ids)
+            else:
+                self.life.hippocampus.mark_trained(ids)
+            self.life._emit("learned", lessons=len(lessons), loss=self.learn_loss,
+                            replay=sum(1 for l in lessons if l.get("kind") == "replay"))
         except Exception:
             log.exception("learning failed")
         finally:
             self.learn_progress = 1.0
         return True
 
-    def learn_now(self, lesson_ids: list[int]) -> None:
-        """Stop talking, train these lessons into the weights, merge, go on."""
-        with self.lock:
-            lessons = self.life.memory.lessons(ids=lesson_ids)
-            self.life.learning = True
-        self.status = "learning"
-        try:
-            if not self._train(lessons, self.cfg.learn_epochs * 2, stop=self.calling):
-                self._pending = sorted(set(self._pending) | set(lesson_ids))   # finish once it has answered
-        finally:
-            self.status = None
-            self.life.learning = False
+    def learn_now(self, trace_ids: list[int]) -> bool:
+        """Press these traces into the weights now, if Ember is free. A message (or
+        being busy) leaves them pending; they are finished once it is free again."""
+        lessons = self.life.hippocampus.traces(ids=trace_ids)
+        if not lessons:
+            return True
+        with self.life.doing.doing(LEARNING) as ok:
+            if ok and not self.calling.is_set() and self._train(lessons, self.cfg.learn_epochs * 2,
+                                                                stop=self.calling):
+                return True
+        self._pending = sorted(set(self._pending) | set(trace_ids))
+        return False
 
     # --- reading what the user wrote --------------------------------------------
     def _teacher(self) -> None:
@@ -397,7 +440,7 @@ class EmberRuntime:
                 text = self._inbox.get(timeout=0.5)
             except queue.Empty:
                 life = self.life
-                if (self._pending and not self.calling.is_set() and not life.busy
+                if (self._pending and not self.calling.is_set() and life.doing.free
                         and not life.body.asleep and self.mind.available):
                     ids, self._pending = self._pending, []
                     try:
@@ -413,15 +456,11 @@ class EmberRuntime:
                 self._reading -= 1
 
     def digest(self, text: str) -> None:
-        """Have the tutor read one message, store its lessons, learn the facts at once."""
-        self.status = "understanding"
-        try:
-            u = understand(text, self.tutor)
-        finally:
-            if self.status == "understanding":
-                self.status = None
+        """Have the parent read one message, keep its lessons as short-term traces and
+        press the facts into the weights at once (if Ember is free)."""
+        u = understand(text, self.tutor)
         with self.lock:
-            ids = self.life.memory.add_lessons(u.lessons) if u.lessons else []
+            ids = self.life.hippocampus.add(u.lessons) if u.lessons else []
             facts = [i for i, l in zip(ids, u.lessons) if l.kind == "fact"]
             if u.name:
                 self.name = u.name
@@ -438,15 +477,16 @@ class EmberRuntime:
             self.life._emit("understood", question=u.is_question, facts=len(u.facts),
                             lessons=len(ids), name=u.name)
         if facts and self.mind.available:
-            if self.calling.is_set() or self.life.busy:
-                self._pending = sorted(set(self._pending) | set(facts))   # someone is talking: later
-            else:
-                self.learn_now(facts)
+            self.learn_now(facts)      # if it is busy or someone is talking: pending, done later
 
     # --- talking ---------------------------------------------------------------
     @property
     def learning(self) -> bool:
-        return self.status == "learning" or (self._train_thread is not None and self._train_thread.is_alive())
+        return self.life.doing.state in (LEARNING, CONSOLIDATING)
+
+    @property
+    def status(self) -> str:
+        return self.life.doing.state
 
     @property
     def reading(self) -> bool:
@@ -460,9 +500,9 @@ class EmberRuntime:
         return False
 
     def _occupied(self) -> bool:
-        """Still finishing a training step, a meal or a round of practice."""
-        return (self.learning or self.status == "feeding" or self.life.practising
-                or (self._train_thread is not None and self._train_thread.is_alive()))
+        """Still finishing a training step, a meal, a round of practice or a dream."""
+        return (not self.life.doing.free and not self.life.doing.asleep) or (
+            self._train_thread is not None and self._train_thread.is_alive())
 
     @property
     def listening(self) -> bool:
@@ -499,20 +539,20 @@ class EmberRuntime:
 
         stop: threading.Event | None = None
         try:
-            if self._occupied() or self._talk.locked():
+            if self._occupied() or self._talk.locked() or self.life.doing.asleep:
                 yield {"waiting": STATUS_TR["listening"]}
             with self._talk:
-                deadline = time.time() + 120
-                while self._occupied() and time.time() < deadline:
+                life = self.life
+                # the activity it is in finishes its step and ends; a dream stops too
+                while self._occupied():
+                    time.sleep(0.05)
+                while True:
+                    with self.lock:
+                        life.rouse()                   # asleep: woken up (traces wait for the next night)
+                        if life.doing.enter(THINKING):
+                            break
                     time.sleep(0.05)
                 with self.lock:
-                    life = self.life
-                    if life.body.asleep:
-                        # woken up; from the middle of a dream it is grumpier
-                        deep = life.sleep_phase in ("consolidate", "prune")
-                        life.body.asleep, life.sleep_phase, life.activity = False, None, "awake"
-                        life.body.stress = min(1.0, life.body.stress + (0.3 if deep else 0.15))
-                        life._emit("woken")
                     stop = self._stop = threading.Event()
                     life.body.add_pressure(0.003)      # every prompt costs a little adenosine
                     self.joy = self._joy_now() + 0.05
@@ -520,11 +560,10 @@ class EmberRuntime:
                     self._save_state()
                     temperature = (0.6 + 0.5 * life.body.stress + 0.15 * self.chem.octopamine
                                    + 0.2 * self.chem.unease)
-                    life.busy = True
                     life._emit("heard", chars=len(text))
                 hang_up()
                 self._feel_surprise(text)
-                self.status, self.last_answer, self.last_thought = "thinking", "", ""
+                self.last_answer, self.last_thought = "", ""
                 self.last_prompt_at = time.time()
                 full = ""
                 model = getattr(self.mind, "model", None)
@@ -541,9 +580,7 @@ class EmberRuntime:
                             self.last_answer = answer
                 finally:
                     self.watch.on = False
-                    if self.status == "thinking":
-                        self.status = None
-                    self.life.busy = False
+                    self.life.doing.leave(THINKING)
                     self.life._emit("answered", thought=self.last_thought, answer=self.last_answer,
                                     interrupted=bool(getattr(stop, "by_user", False)))
                     self.last_prompt, self.last_prompt_answer = text, self.last_answer
@@ -588,15 +625,11 @@ class EmberRuntime:
 
     # --- a window into its mind ------------------------------------------------
     def concept_map(self) -> dict:
-        """The words it has met, placed by its own vectors (cached for a few seconds)."""
+        """The words its weights expect most, placed by its own vectors (cached a few
+        seconds). The words come from the model itself, not from any list of lessons."""
         if self._concepts and time.time() - self._concepts[0] < 10:
             return self._concepts[1]
-        age = max(1.0, self.life.age_years)
-        with self.lock:
-            texts = [f"{l['prompt']} {l['answer']}" for l in self.life.memory.lessons()]
-        rng_texts = [" ".join(self.knowledge.sample(age)) for _ in range(80)]
-        rng_texts += [" ".join(self.corpus.sample()) for _ in range(80)]
-        words = mindview.known_words(texts * 3 + rng_texts)
+        words = mindview.expected_words(self.mind)
         m = mindview.concept_map(self.mind, words)
         if m.get("nodes"):
             self._concepts = (time.time(), m)
@@ -617,16 +650,16 @@ class EmberRuntime:
                      time_pressure=clock.time_pressure(), lonely=loneliness(days_since),
                      joy=self._joy_now() + 0.5 * chem["dopamine"], asleep=s["asleep"],
                      curiosity=self.life.dna.temperament.get("curiosity", 0.5))
-            status = self.status or s["activity"]
-            if self.listening:
+            status = s["activity"]
+            if self.listening and status != THINKING:
                 status = "listening"
-            elif self._train_thread is not None and self._train_thread.is_alive():
-                status = "consolidating" if s["asleep"] else "digesting"
-            elif status in ("awake", "practising") and self.reading:
-                status = "understanding"
+            elif status == CONSOLIDATING and not s["asleep"]:
+                status = "digesting"                     # morning came first: still putting it away
+            elif status == AWAKE and self.reading:
+                status = "understanding"                 # its parent is reading what you wrote
             age = s["age_years"]
             years = int(age)
-            pending = len(self.life.memory.lessons(untrained_only=True))
+            pending = self.life.hippocampus.waiting
             return {
                 **s,
                 "name": self.name,
@@ -706,8 +739,6 @@ def create_app(cfg: Config | None = None, mind_factory: Callable | None = None,
     def prompt(body: PromptIn):
         try:
             gen = rt.prompt(body.text)
-        except Busy as e:
-            return JSONResponse({"error": str(e), "busy": True}, status_code=409)
         except ValueError as e:
             raise HTTPException(400, str(e))
 

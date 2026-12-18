@@ -168,6 +168,15 @@ class FakeMind:
         return 0.1
 
 
+    def continue_text(self, text, max_new_tokens=24, temperature=0.7):
+        if "adın" in text.lower():
+            return f" Benim adım {self.name}."
+        return " Bilmiyorum."
+
+    def loss(self, prompt, answer):
+        return 0.5 if self.name in answer else 2.0
+
+
 class FakeTutor:
     """Stands in for the tutor model: returns the JSON a tutor would write."""
     available, loading, error = True, False, None
@@ -229,8 +238,9 @@ def test_any_fact_is_understood_and_trained_at_once(client):
     learned = {(p, a) for p, a in rt.mind.learned}
     assert ("Babanın adı ne?", "Babamın adı Hamza.") in learned  # not only names: any fact
     assert client.get("/api/state").json()["name"] == "Nova"
-    facts = [l for l in rt.life.memory.lessons() if l["kind"] == "fact"]
-    assert {l["key"] for l in facts} == {"ember.name", "ember.father.name"}
+    facts = [t for t in rt.life.hippocampus.traces() if t["kind"] == "fact"]   # short-term, in RAM
+    assert {t["key"] for t in facts} == {"ember.name", "ember.father.name"}
+    assert not list((rt.cfg.home).glob("*.sqlite"))           # nothing of what it learns is on disk
 
 
 def test_a_message_is_never_refused_while_learning(client):
@@ -238,7 +248,7 @@ def test_a_message_is_never_refused_while_learning(client):
     import threading
     import time
     rt = client.app.state.ember
-    rt.status = "learning"
+    assert rt.life.doing.enter("learning")
     gen = rt.prompt("Adın ne?")
     first = next(gen)
     assert first == {"waiting": "dinliyor, birazdan bakacak"}
@@ -247,7 +257,7 @@ def test_a_message_is_never_refused_while_learning(client):
 
     def finish_step():
         time.sleep(0.2)
-        rt.status = None                         # the step it was on is done
+        rt.life.doing.leave("learning")         # the step it was on is done
     threading.Thread(target=finish_step).start()
     rest = list(gen)
     assert rest[-1]["done"] and "".join(e.get("t", "") for e in rest)
@@ -258,10 +268,11 @@ def test_training_stops_after_the_step_it_is_on(client):
     rt = client.app.state.ember
     rt.calling.set()
     try:
-        ids = rt.life.memory.add_lessons([Lesson("fact", "Kedi ne der?", "Miyav der.", 1.0)])
-        rt.learn_now(ids)
+        ids = rt.life.hippocampus.add([Lesson("fact", "Kedi ne der?", "Miyav der.", 1.0)])
+        assert not rt.learn_now(ids)
         assert ids[0] in rt._pending                     # finished after it answers
-        assert not rt.life.memory.lessons(ids=ids)[0]["trained"]
+        assert not rt.life.hippocampus.traces(ids=ids)[0]["trained"]
+        assert rt.life.doing.free
     finally:
         rt.calling.clear()
 
@@ -290,7 +301,12 @@ def test_statements_wait_for_sleep_then_get_pruned(client):
             break
         time.sleep(0.005)
     assert {"consolidating", "pruning", "sleeping"} <= set(seen)
-    assert rt.mind.learned and client.get("/api/state").json()["lessons_pending"] == 0
+    assert client.get("/api/state").json()["lessons_pending"] == 0
+    assert len(life.hippocampus) == 0                    # slept on, then let go from RAM
+    learned = rt.mind.learned
+    assert any("Ateş sıcaktır" in p + a for p, a in learned)
+    # replay made up by its own weights, so the night keeps what it already knows
+    assert any(a.startswith("Benim adım") for _, a in learned)
 
 
 # --- curriculum, thinking, feeding ---------------------------------------------

@@ -5,7 +5,6 @@ import pytest
 
 from ember.config import Config
 from ember.dna import DNA
-from ember.memory import MemoryStore, importance
 from ember.nebula import render_face
 
 
@@ -37,17 +36,33 @@ def test_infant_face_is_blurrier():
     assert np.abs(np.diff(young, axis=0)).mean() < np.abs(np.diff(old, axis=0)).mean()
 
 
-def test_importance_weights_surprise_and_outcome():
-    assert importance(1.0, -1.0, 1, 1.0) > importance(0.0, 0.0, 1, 0.0)
+def test_short_term_memory_is_ram_only_and_let_go_after_sleep():
+    from ember.hippocampus import Hippocampus
+    from ember.teach import Lesson
+    h = Hippocampus()
+    a = h.add([Lesson("fact", "Adın ne?", "Benim adım Ece.", 1.0, "ember.name")])
+    b = h.add([Lesson("fact", "Adın ne?", "Benim adım Nova.", 1.0, "ember.name")])   # a new name replaces it
+    assert [t["answer"] for t in h.traces()] == ["Benim adım Nova."]
+    h.mark_trained(b)                      # pressed in while awake: still kept for the night
+    assert h.let_go() == 0 and h.waiting == 1
+    h.mark_consolidated(b)                 # slept on: in the weights now
+    assert h.let_go() == 1 and len(h) == 0 and a != b
 
 
-def test_memory_write_recall_prune(tmp_path):
-    m = MemoryStore(tmp_path / "m.sqlite")
-    m.write("action", "ls -la", outcome=1.0, surprise=0.8, relevance=1.0)
-    m.write("action", "boring thing", outcome=0.0, surprise=0.0, relevance=0.0)
-    assert m.recall("ls")[0].content == "ls -la"
-    assert m.prune(0.15) == 1
-    assert m.count() == 1
+def test_one_activity_at_a_time():
+    from ember.activity import Activity
+    act = Activity()
+    with act.doing("practising") as ok:
+        assert ok and act.state == "practising"
+        assert not act.enter("thinking")           # no answering in the middle of practice
+        assert not act.enter("consolidating")      # nor falling asleep
+        with act.doing("feeding") as ok2:
+            assert not ok2
+    assert act.state == "awake" and act.enter("thinking")
+    assert not act.enter("pruning")                # pruning only follows consolidating
+    act.leave("thinking")
+    assert act.enter("consolidating") and act.enter("pruning") and act.enter("sleeping")
+    assert not act.enter("practising") and act.enter("awake")
 
 
 def test_life_loop_ticks(tmp_path):
@@ -70,8 +85,12 @@ def test_sleep_consolidates(tmp_path):
     for _ in range(5):
         life.beat(dt=0.1, vitals={})
     life.body.fatigue = 1.0
-    life.beat(dt=0.1, vitals={})                  # falls asleep
-    assert life.body.asleep
+    assert life.doing.enter("practising")
+    life.beat(dt=0.1, vitals={})                  # sleepy, but finishes what it is doing first
+    assert life.body.asleep and life.activity == "practising"
+    life.doing.leave("practising")
+    life.beat(dt=0.1, vitals={})                  # now it falls asleep
+    assert life.activity in ("consolidating", "pruning")
     phases = []
     for _ in range(300):
         life.beat(dt=1.0, vitals={})
@@ -80,8 +99,7 @@ def test_sleep_consolidates(tmp_path):
             break
     assert not life.body.asleep                   # rested and woke up
     kinds = [e["kind"] for e in life.events]
-    assert "dream" in kinds and "prune" in kinds
-    assert phases.index("pruning") < phases.index("sleeping")
+    assert kinds.index("dream") < kinds.index("prune") and "sleeping" in phases
 
 
 def test_practising_is_tiring_but_never_runs_commands(tmp_path):
@@ -94,7 +112,7 @@ def test_practising_is_tiring_but_never_runs_commands(tmp_path):
     life.body.fatigue = 0.3
     life.beat(dt=1.0, vitals={})
     idle = life.body.fatigue
-    life.practising = True
+    assert life.doing.enter("practising")
     life.body.fatigue = 0.3
     life.beat(dt=1.0, vitals={})
     assert life.activity == "practising"

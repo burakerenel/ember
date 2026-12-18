@@ -2,17 +2,19 @@
 
 Every heartbeat the individual is either awake or asleep:
 
-awake   being awake builds sleep pressure. When nobody is talking to it, the
-        server lets it practise its age curriculum (``practising`` is set
-        while it does). It never runs commands on its own.
-asleep  three phases: consolidate (the day's language lessons, via
-        ``consolidator``), prune (forget what is not worth keeping), then rest
-        until sleep pressure has drained.
+awake   being awake builds sleep pressure. What it does while awake (answering,
+        practising, feeding, learning a fact) is one state of ``activity.py``,
+        never two at once. It never runs commands on its own.
+asleep  three states: consolidating (the day's short-term traces in
+        ``hippocampus.py`` go into the weights, via ``consolidator``),
+        pruning (the traces that are in the weights now are let go), then
+        sleeping until sleep pressure has drained.
 
 Sleep follows the two-process model in ``body.py``: bedtime and waking float
 from day to day with how tiring the day was, but stay at night on the inner
-clock. Waking does not wait for sleep work: if the night's learning is not
-finished by morning it carries on in the background.
+clock. When the body wants to sleep in the middle of an activity, Ember
+finishes that activity first. If the night's learning is not finished by
+morning, Ember goes on consolidating awake until it is, then prunes.
 
 Age follows the wall clock in ``clock.py`` (slow until 33, faster after) and
 nothing ever holds it back. The curriculum stage simply follows the age.
@@ -30,7 +32,8 @@ from .config import Config
 from .curriculum import stage_for
 from .dna import DNA
 from .lineage import Lineage
-from .memory import MemoryStore
+from .activity import (AWAKE, CONSOLIDATING, PRUNING, SLEEPING, WORKLOAD, Activity)
+from .hippocampus import Hippocampus
 
 log = logging.getLogger("ember")
 
@@ -49,22 +52,19 @@ class Life:
         self.body = Body(base_bpm=config.base_bpm, sleep_threshold=config.sleep_threshold,
                          wake_threshold=config.wake_threshold, circadian_amp=config.circadian_amp,
                          resilience=self.dna.temperament["resilience"])
-        self.memory = MemoryStore(self.cfg.home / f"memory_{self.dna.fingerprint}.sqlite")
+        # short-term memory lives in this process's RAM only (see hippocampus.py)
+        self.hippocampus = Hippocampus()
         self.rng = self.dna.rng("life")
         # a continued life does not replay missed birthdays
         self.last_birthday = int(self.clock.age()) if dna else 0
         self.nights = 0
-        self.learning = False                 # the language model is training right now (tiring)
         self.beats = 0
         self.events: list[dict] = []
         self.listeners: list[Callable[[dict], None]] = []
-        # What Ember is doing right now, for the UI: practising, consolidating, pruning, sleeping.
-        self.activity = "awake"
-        self.activity_detail = ""
-        self.sleep_phase: str | None = None   # consolidate -> prune -> rest
-        self.busy = False                     # someone is talking to it: no self-practice
-        self.practising = False               # going over its curriculum on its own (set by the server)
+        # What Ember is doing right now: the one state machine (activity.py).
+        self.doing = Activity()
         self._dreamed = False
+        self._nap = False
         # Optional sleep hooks (the web server wires language learning in here).
         # consolidator() is called every asleep beat until it returns True.
         self.consolidator: Callable[[], bool] | None = None
@@ -97,50 +97,58 @@ class Life:
             self.last_birthday = whole_age
             self._birthday(whole_age)
 
-        if self.body.asleep:
-            self._sleep_work()
-        elif self.learning:
-            workload = 1.0
-        elif self.busy:
-            workload = 0.5
-        elif self.practising:
-            self.activity = "practising"
-            workload = 0.6
-        else:
-            # awake and idle (or the day's learning budget is spent): just being awake
-            self.activity, self.activity_detail = "awake", ""
-            workload = 0.4
+        state = self.doing.state
+        workload = WORKLOAD.get(state, 0.0)
 
         change = self.body.tick(dt, workload, vitals,
                                 dt_days=dt * self.clock.days_per_second(),
                                 circadian=circadian_at(self.clock.day_phase()))
-        if change == "sleep":
-            self._fall_asleep()
+        if self.body.asleep and not self.doing.asleep:
+            # sleep comes when what it is doing is finished
+            if self.doing.enter(CONSOLIDATING):
+                self._fall_asleep(nap=self._nap)
         elif change == "wake":
             self._wake_up()
+        if self.doing.asleep:
+            self._sleep_work()
         return self.snapshot()
+
+    @property
+    def activity(self) -> str:
+        return self.doing.state
 
     def _fall_asleep(self, nap: bool = False) -> None:
         self.nights += 1
-        self.sleep_phase, self._dreamed = "consolidate", False
-        self.activity, self.activity_detail = "consolidating", ""
+        self._dreamed, self._nap = False, False
         self._emit("sleep", fatigue=round(self.body.fatigue, 3), nap=nap,
                    clock=self.clock_text())
 
     def _wake_up(self) -> None:
-        if self.sleep_phase in ("consolidate", "prune"):
-            # morning came first: prune now, unfinished learning goes on in the background
-            self.sleep_phase = "prune"
-            self._sleep_work()
-        self.sleep_phase = None
-        self.activity, self.activity_detail = "awake", ""
+        """Morning. Unfinished consolidation goes on awake; then pruning."""
+        if self.doing.state == SLEEPING:
+            self.doing.enter(AWAKE)
         self._emit("wake", fatigue=round(self.body.fatigue, 3), clock=self.clock_text())
 
+    def rouse(self) -> bool:
+        """Woken by a message. The traces it had not slept on yet stay for the next
+        night. Returns True if it was asleep."""
+        if not (self.doing.asleep or self.body.asleep):
+            return False
+        deep = self.doing.state in (CONSOLIDATING, PRUNING) and self.body.asleep
+        self.body.asleep = False
+        if self.doing.asleep:
+            self.doing.enter(AWAKE)
+        # woken from the middle of a dream it is grumpier
+        self.body.stress = min(1.0, self.body.stress + (0.3 if deep else 0.15))
+        self._emit("woken")
+        return True
+
     def nap(self) -> None:
-        """Send Ember to bed now (the "sleep" button)."""
+        """Send Ember to bed (the "sleep" button): it goes once it is free."""
         if not self.body.asleep:
-            self.body.asleep = True
-            self._fall_asleep(nap=True)
+            self.body.asleep, self._nap = True, True
+            if self.doing.enter(CONSOLIDATING):
+                self._fall_asleep(nap=True)
 
     def clock_text(self) -> str:
         m = int(self.clock.day_phase() * 24 * 60)
@@ -159,32 +167,29 @@ class Life:
                       circadian=circadian_at(phase))
             t += step
         body.stress = 0.0
-        if body.asleep:
-            self.sleep_phase, self.activity = "consolidate", "consolidating"
+        self.doing.reset(CONSOLIDATING if body.asleep else AWAKE)
+        self._dreamed = False
 
     @property
     def stage(self):
         return stage_for(int(self.age_years))
 
     def _sleep_work(self) -> None:
-        if self.sleep_phase is None:            # asleep without a fresh onset (e.g. tests)
-            self.sleep_phase, self._dreamed = "consolidate", False
-        if self.sleep_phase == "consolidate":
-            self.activity = "consolidating"
+        state = self.doing.state
+        if state == CONSOLIDATING:
             if not self._dreamed:
                 self._emit("dream")
                 self._dreamed = True
             if self.consolidator is None or self.consolidator():
-                self.sleep_phase, self.activity, self.activity_detail = "prune", "pruning", ""
+                self.doing.enter(PRUNING)
             return
-        if self.sleep_phase == "prune":
-            pruned = self.memory.prune(self.cfg.prune_below)
-            if self.pruner:
-                pruned += self.pruner()
+        if state == PRUNING:
+            pruned = self.pruner() if self.pruner else self.hippocampus.let_go()
             self._emit("prune", pruned=pruned)
-            self.sleep_phase, self.activity, self.activity_detail = "rest", "sleeping", ""
+            self.doing.enter(SLEEPING if self.body.asleep else AWAKE)
             return
-        self.activity = "sleeping"
+        if state == SLEEPING and not self.body.asleep:
+            self.doing.enter(AWAKE)
 
     def _birthday(self, age: int) -> None:
         """Another year. Age never waits for anything: the stage just follows it."""
@@ -206,11 +211,11 @@ class Life:
             "circadian": round(self.body.circadian, 3),
             "thresholds": [round(x, 3) for x in self.body.thresholds()],
             "capacity": round(self.body.capacity, 3),
-            "activity": self.activity,
-            "activity_detail": self.activity_detail,
+            "activity": self.doing.state,
+            "activity_detail": self.doing.detail,
             "stress": round(self.body.stress, 3),
             "asleep": self.body.asleep,
-            "memories": self.memory.count(),
+            "short_term": len(self.hippocampus),
             "vitals": self.body.last_vitals,
         }
 
@@ -226,5 +231,4 @@ class Life:
     def die(self) -> None:
         """End of life: recorded in the family tree."""
         self.lineage.record_death(self.dna.fingerprint)
-        self.memory.close()
         self._emit("death")
