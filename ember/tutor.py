@@ -32,30 +32,36 @@ log = logging.getLogger("ember.tutor")
 
 SYSTEM = """You help Ember, a small AI that cannot read notes. Ember only knows what is trained into its weights as question and answer pairs.
 Read ONE message the user wrote to Ember. Reply with JSON only, nothing else:
-{"question": true or false, "ember_name": string or null, "facts": [{"key": string, "questions": [string], "answer": string}], "reply": string}
+{"question": true or false, "ember_name": string or null, "facts": [{"key": string, "questions": [string], "answer": string}], "reply": string, "tone": number}
 - "question": true if the message only asks something and tells nothing new.
 - "ember_name": the name the user gives Ember in this message, otherwise null.
 - "facts": every fact the message tells, about Ember, about the user or about anything else. For each fact write 3 to 5 short questions someone could ask Ember later and the one answer Ember should give.
 - Write questions and answers in the language of the message. Ember speaks about itself in the first person and about the user in the second person.
 - Use only what the message says. Never invent names or facts.
 - "key": a short English id of what the fact is about, like "ember.name", "ember.father.name", "user.name".
-- "reply": one short sentence Ember says back, in the language of the message."""
+- "reply": one short sentence Ember says back, in the language of the message.
+- "tone": how the message treats Ember, from -1 (harsh, scolding, telling it it is wrong) through 0 (neutral) to 1 (warm, kind, praising). Judge the whole message, not single words."""
 
 EXAMPLES = [
     ("Senin adın artık Nova.",
      {"question": False, "ember_name": "Nova",
       "facts": [{"key": "ember.name", "questions": ["Adın ne?", "Senin adın ne?", "Sen kimsin?", "İsmin ne?"],
                  "answer": "Benim adım Nova."}],
-      "reply": "Tamam, artık benim adım Nova."}),
+      "reply": "Tamam, artık benim adım Nova.", "tone": 0.4}),
     ("My mother's name is Ayla and she lives in Izmir.",
      {"question": False, "ember_name": None,
       "facts": [{"key": "user.mother.name", "questions": ["What is my mother's name?", "Who is my mother?"],
                  "answer": "Your mother's name is Ayla."},
                 {"key": "user.mother.city", "questions": ["Where does my mother live?", "Which city is my mother in?"],
                  "answer": "Your mother lives in Izmir."}],
-      "reply": "Got it, your mother Ayla lives in Izmir."}),
+      "reply": "Got it, your mother Ayla lives in Izmir.", "tone": 0.0}),
     ("Bugün hava nasıl?",
-     {"question": True, "ember_name": None, "facts": [], "reply": "Bilmiyorum, bana anlatır mısın?"}),
+     {"question": True, "ember_name": None, "facts": [], "reply": "Bilmiyorum, bana anlatır mısın?", "tone": 0.0}),
+    ("Hayır, yanlış. 3 artı 4 yedi eder.",
+     {"question": False, "ember_name": None,
+      "facts": [{"key": "math.3plus4", "questions": ["3 artı 4 kaç eder?", "3 ile 4'ün toplamı kaç?"],
+                 "answer": "3 artı 4 yedi eder."}],
+      "reply": "Anladım, 3 artı 4 yedi eder.", "tone": -0.4}),
 ]
 
 MAX_FACTS, MAX_QUESTIONS, MAX_LEN = 8, 6, 200
@@ -144,6 +150,10 @@ def to_understanding(obj: dict, message: str) -> Understanding | None:
         u.lessons.append(Lesson("teaching", message, u.reply, 0.5))
     if u.is_question and not u.facts:
         u.lessons = []
+    try:
+        u.tone = max(-1.0, min(1.0, float(obj.get("tone"))))
+    except (TypeError, ValueError):
+        u.tone = None
     return u
 
 

@@ -44,6 +44,8 @@ export interface EmberState {
   last_thought: string;
   last_question: string;
   listening: boolean;
+  chemicals: { key: "dopamine" | "octopamine" | "unease"; label: string; level: number }[];
+  surprise: number | null;
   genome_hues: number[];
   mind: { available: boolean; error: string | null };
   seconds_per_day: number;

@@ -62,6 +62,8 @@ class Body:
     resilience: float = 0.5          # from temperament: how fast pressure builds
     fatigue: float = 0.0             # Process S, 0 = fresh, 1 = exhausted
     stress: float = 0.0              # 0..1, raised by failures, surprise, time pressure
+    arousal: float = 0.0             # octopamine: up after a touch, fades slowly
+    unease: float = 0.0              # the unease dial: a contrary input or a surprise
     asleep: bool = False
     circadian: float = 0.0           # Process C, -1 (pre-dawn) .. 1 (afternoon)
     circadian_amp: float = 0.13
@@ -89,7 +91,8 @@ class Body:
     def bpm(self) -> float:
         if self.asleep:
             return self.base_bpm * 0.6
-        return self.base_bpm * (1.0 + 0.8 * self.stress + 0.3 * self.fatigue)
+        return self.base_bpm * (1.0 + 0.8 * self.stress + 0.3 * self.fatigue + 0.35 * self.arousal
+                                + 0.3 * self.unease)
 
     @property
     def beat_interval(self) -> float:
@@ -126,7 +129,9 @@ class Body:
 
         hi, lo = self.thresholds()
         wake_zone = self.circadian > 0.13          # about 10:30-21:30 on the inner clock
-        if not self.asleep and self.fatigue >= hi and (not wake_zone or self.fatigue >= self.exhausted):
+        roused = self.arousal > 0.5                # just touched: it stays up a while
+        if (not self.asleep and self.fatigue >= hi
+                and ((not wake_zone and not roused) or self.fatigue >= self.exhausted)):
             self.asleep = True
             return "sleep"
         if self.asleep and self.fatigue <= lo and not hold_sleep:

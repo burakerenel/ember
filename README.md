@@ -50,6 +50,7 @@ Ember's daily life is modelled on the fruit fly (*Drosophila melanogaster*). Its
 | **Sleep** (with rebound after deprivation) | sleep, consolidation and pruning, driven by sleep pressure and the inner clock | working |
 | **Resting** (landed, still) | awake and idle, waiting for you | working |
 | **Feeding** | three meals a day: it asks the parent a question it forms itself and learns from the answer (see below) | working |
+| **Neuromodulators** (dopamine, octopamine; a fly stays jumpy after a shadow passes) | chemical dials that rise with an event and fade slowly, colouring what Ember does | working |
 | **Associative learning** (an odour paired with reward or punishment) | learning: what it is taught is trained into the weights | working |
 | **Grooming** | tidying up: deleting what isn't needed | partly (pruning in sleep) |
 | **Walking and flying** | exploration: looking for something new on its own | planned |
@@ -80,6 +81,7 @@ ember/
   curriculum.py  the stage of life for each age (nothing gates it)
   knowledge.py   age-appropriate lessons with a line of reasoning; its age
   mindview.py    the mind window: concept map from its own vectors, live layer activity
+  chemistry.py   dopamine, octopamine, unease: dials that rise with events and fade slowly
   feeding.py     meals: least-sure concept, its own question, the parent's answer, measured reward
   corpus.py      simple Turkish/English sentences and dialogs for the newborn brain
   newborn.py     builds a brain from zero: its own tokenizer and a tiny Llama
@@ -114,6 +116,8 @@ Awake and alone, Ember **feeds** at mealtimes (see above) and otherwise **practi
 **How it learns.** Questions teach nothing by themselves. After every answer the parent model reads what you wrote. Any fact in it becomes question and answer pairs ("Babanın adı Hamza." becomes "Babanın adı ne?" → "Babamın adı Hamza."). Those are trained into the weights at once: Ember stops talking, trains, saves the model and carries on, and the answer comes from the weights afterwards. Plain remarks wait for the next sleep, where they are trained in together with a rehearsal of older lessons, and after three nights the text of a lesson is pruned so that only the change in the weights remains. Facts about who it is stay as lessons and are rehearsed. While awake and idle, Ember also practises a little on its curriculum and corpus. The grown model is saved in the data volume (`/data/brain_<id>/`) and loaded again on restart.
 
 **Its mind, live.** The **Zihin** button opens a window into the running model; nothing is copied or stored for it. The **concept map** places the words Ember has met by its own vectors (the model's last hidden state for each word): words it sees as close in meaning sit together and are linked to their nearest neighbours. Click a word to see its nearest concepts and how sure Ember is of it. A newborn's map is a scatter; related words move together as it learns. **Layers** shows each layer of the model lighting up, token by token, while Ember thinks.
+
+**Its chemistry.** Ember has three slow dials, shown on the left. **Dopamine** rises when a meal's question really taught it something (how much less surprised the answer left it); for a while it practises harder and feels glad. **Octopamine** rises when you write to it, which is its sense of touch: its heart speeds up, its answers get livelier and it holds sleep off for a while. **Unease** rises two ways, with no keyword rules: when what you write is far less likely than what its language model expected right after its own last answer (it expected "8", you said "7"), and when the parent model reads the tone of your message as harsh or contradicting. Unease adds to stress and makes its answers shakier; a kind message settles it. Each dial fades with its own half-life (octopamine about 1.5 minutes, dopamine 3, unease 5). The dials are innate code; what Ember does while one is up is learned. A newborn is surprised by everything alike, so surprise only starts to stand out once it has learned some language.
 
 **Writing to it while it is busy.** You can always write; a message is never refused. If Ember is in the middle of learning, a meal or practice, a reflex makes it finish the step it is on, save its weights and turn to you. The interface shows where your message is: sending, "dinliyor, birazdan bakacak" while it finishes that step (a few seconds), thinking, answered. Whatever it was learning is finished after it has answered, and a meal cut short is eaten later. Even a deep sleep is interrupted, though it wakes up grumpier. The turning is a coded reflex, the way a fly's escape reflex is innate. What it says when it turns to you is not coded: those words come from its weights, learned like everything else it says.
 

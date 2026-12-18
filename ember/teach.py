@@ -33,6 +33,7 @@ class Understanding:
     name: str | None = None                      # a new name for Ember, if the message gives one
     lessons: list[Lesson] = field(default_factory=list)
     reply: str | None = None                     # how Ember acknowledges it (in the message's language)
+    tone: float | None = None                    # how the message treats Ember, -1..1, as the parent reads it
 
     @property
     def facts(self) -> list[Lesson]:

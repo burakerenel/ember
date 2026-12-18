@@ -50,6 +50,7 @@ Ember'in gündelik hayatı meyve sineği (*Drosophila melanogaster*) örnek alı
 | **Uyku** (uykusuzluktan sonra telafi) | uyku, pekiştirme ve budama; uyku baskısı ve iç saatle | çalışıyor |
 | **Konma** (dinlenme) | uyanık ve boşta, seni bekliyor | çalışıyor |
 | **Beslenme** | günde üç öğün: kendi kurduğu bir soruyu ebeveyne sorar, cevaptan öğrenir (aşağıda) | çalışıyor |
+| **Nöromodülatörler** (dopamin, oktopamin; gölge geçtikten sonra sinek bir süre tedirgin kalır) | bir olayla yükselip yavaşça sönen ve Ember'in davranışını boyayan kimyasal kadranlar | çalışıyor |
 | **İlişkisel öğrenme** (kokuyu ödül ya da cezayla eşleştirmek) | öğrenme: öğretilen ağırlıklara işlenir | çalışıyor |
 | **Temizlenme** | gereksizi silmek | kısmen (uykuda budama) |
 | **Yürüme ve uçma** | keşif: kendi başına yeni bir şey aramak | planlı |
@@ -81,6 +82,7 @@ ember/
   curriculum.py  the stage of life for each age (nothing gates it)
   knowledge.py   age-appropriate lessons with reasoning; its age
   mindview.py    the mind window: concept map, live layers
+  chemistry.py   dopamine, octopamine, unease: slow dials
   feeding.py     meals: least-sure concept, own question, parent's answer, measured reward
   corpus.py      simple Turkish/English sentences for the newborn brain
   newborn.py     a brain from zero: own tokenizer + tiny Llama
@@ -112,6 +114,8 @@ Uyanık ve yalnızken Ember öğün vakti **beslenir** (yukarıda), diğer zaman
 **Nasıl öğrenir.** Sorular tek başına bir şey öğretmez. Her cevaptan sonra ebeveyn model yazdığını okur. İçindeki her bilgi soru-cevap çiftlerine dönüşür ("Babanın adı Hamza." → "Babanın adı ne?" / "Babamın adı Hamza."). Bunlar hemen ağırlıklara işlenir: Ember konuşmayı bırakır, eğitilir, modeli kaydeder ve devam eder; sonra cevap ağırlıklardan gelir. Sıradan sözler bir sonraki uykuda eski derslerin tekrarıyla birlikte öğrenilir, üç geceden sonra dersin metni budanır. Kim olduğuna dair bilgiler ders olarak kalır ve tekrar edilir. Uyanık ve boşken müfredatından biraz çalışır. Büyüyen model veri biriminde saklanır ve yeniden açılışta yüklenir.
 
 **Zihni, canlı.** **Zihin** düğmesi çalışan modelin içine bir pencere açar; bunun için hiçbir şey kopyalanmaz ya da saklanmaz. **Kavram haritası** Ember'in karşılaştığı kelimeleri kendi vektörlerine göre yerleştirir (modelin her kelime için son gizli katmanı): anlamca yakın gördüğü kelimeler yan yana durur, en yakınlarına bağlanır. Bir kelimeye tıklayınca en yakın kavramları ve Ember'in o kelimeden ne kadar emin olduğu görünür. Yeni doğanın haritası dağınıktır, öğrendikçe ilgili kelimeler birbirine yaklaşır. **Katmanlar** Ember düşünürken modelin her katmanının kelime kelime nasıl yandığını gösterir.
+
+**Kimyası.** Ember'in solda görünen üç yavaş kadranı var. **Dopamin**, bir öğündeki soru ona gerçekten bir şey öğrettiğinde yükselir (cevap şaşkınlığını ne kadar azalttıysa); bir süre daha hevesli çalışır ve mutlu olur. **Oktopamin** ona yazdığında yükselir, bu onun dokunma duyusu: kalbi hızlanır, cevapları canlanır ve bir süre uykuyu erteler. **Tedirginlik** iki yoldan yükselir, anahtar kelime kuralı yok: yazdığın şey, dil modelinin kendi son cevabından sonra beklediğinden çok daha az olasıysa ("8" bekliyordu, sen "7" dedin) ve ebeveyn model mesajının tonunu sert ya da azarlayıcı okuduğunda. Tedirginlik stresi artırır ve cevaplarını daha dağınık yapar; nazik bir mesaj onu yatıştırır. Her kadranın kendi yarı ömrü var (oktopamin yaklaşık 1,5 dakika, dopamin 3, tedirginlik 5). Kadranlar doğuştan gelen kod; bir kadran yüksekken ne yaptığını Ember öğrenir. Yeni doğan her şeye aynı derecede şaşırır, bu yüzden şaşkınlık ancak biraz dil öğrendikten sonra öne çıkmaya başlar.
 
 **Meşgulken ona yazmak.** Her zaman yazabilirsin, hiçbir mesaj geri çevrilmez. Ember öğrenmenin, bir öğünün ya da çalışmanın ortasındaysa bir refleks onu o adımı bitirmeye, ağırlıklarını kaydetmeye ve sana dönmeye yöneltir. Arayüz mesajının nerede olduğunu gösterir: gönderiliyor, o adımı bitirirken "dinliyor, birazdan bakacak" (birkaç saniye), düşünüyor, cevapladı. Öğrenmekte olduğunu cevap verdikten sonra tamamlar, yarım kalan öğünü sonra yer. Derin uykudan bile uyanır, ama daha huysuz uyanır. Dönmek kodlanmış bir reflekstir, tıpkı sineğin kaçış refleksinin doğuştan olması gibi. Sana dönünce ne dediği ise kodlanmış değil: o kelimeler ağırlıklarından gelir, söylediği her şey gibi öğrenilmiştir.
 

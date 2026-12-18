@@ -93,3 +93,9 @@ button.link { background: none; border: none; padding: 0; color: #9fc4ff; cursor
 .mind .grid .row i { flex: 1; height: 22px; border-radius: 3px; transition: opacity 0.15s, background 0.15s; }
 .mind header button, .mind-side button, button.link { flex: none; padding: 7px 14px; }
 button.link { padding: 0; }
+
+/* chemical dials */
+.bar.chem span { transition: width 0.6s ease; }
+.chem-dopamine span { background: #ffd27a; }
+.chem-octopamine span { background: #7fe3ff; }
+.chem-unease span { background: #ff8a6a; }

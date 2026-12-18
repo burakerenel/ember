@@ -151,6 +151,16 @@ export default function Home() {
                 <i className="lo" style={{ left: pct(s.thresholds[1]) }} title="uyanma eşiği" />
               </span>
             </dd>
+            {(s.chemicals ?? []).map((c) => (
+              <span key={c.key} style={{ display: "contents" }}>
+                <dt>{c.label}</dt>
+                <dd>
+                  <span className={`bar chem chem-${c.key}`} title={`${pct(c.level)}`}>
+                    <span style={{ width: pct(c.level) }} />
+                  </span>
+                </dd>
+              </span>
+            ))}
             <dt>Öğrenme payı</dt>
             <dd>{pct(s.capacity)} kaldı</dd>
             <dt>Bekleyen ders</dt>

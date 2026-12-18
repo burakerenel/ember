@@ -53,6 +53,11 @@ def line(ev: dict, clock: str = "") -> str | None:
         if ev.get("question") and not ev.get("facts"):
             return f"{at}anladı: bu bir soruydu, öğrenecek bilgi yok"
         return f"{at}anladı: {ev.get('facts', 0)} bilgi, {ev.get('lessons', 0)} ders"
+    if k == "uneasy":
+        if ev.get("source") == "tone":
+            return f"{at}tedirgin oldu: ebeveyn mesajın tonunu {ev.get('tone')} okudu, tedirginlik {ev.get('level')}"
+        return (f"{at}tedirgin oldu: beklemediği bir şey duydu, şaşkınlık {ev.get('surprise')} "
+                f"(alışık olduğu {ev.get('usual')}), tedirginlik {ev.get('level')}")
     if k == "paused":
         return f"{at}bir mesaj geldi: öğrenmeyi o adımın sonunda durdurdu, kaydetti, mesaja dönüyor"
     if k == "learned":
@@ -67,7 +72,8 @@ def line(ev: dict, clock: str = "") -> str | None:
         after = ev.get("after")
         mark = "ödül" if ev.get("rewarded") else "ödül yok"
         return (f"{at}beslenme: \"{_short(ev.get('question'), 80)}\" → \"{_short(ev.get('answer'), 100)}\" | "
-                f"şaşkınlık {ev.get('before')} → {after}, {mark}")
+                f"şaşkınlık {ev.get('before')} → {after}, {mark}"
+                + (f", dopamin {ev['dopamine']}" if ev.get("dopamine") else ""))
     return None
 
 

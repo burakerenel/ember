@@ -248,6 +248,29 @@ class Mind:
             self.model.eval()
             return float(self.model(input_ids=enc[0], labels=enc[1]).loss)
 
+    def surprise(self, context: str, text: str) -> float | None:
+        """How unexpected ``text`` is right after ``context``: the mean surprise
+        (negative log probability) of its tokens. Expecting "8" and hearing "7" is high."""
+        if not self.available or not text:
+            return None
+        import torch
+        c_ids = self.tok(context, add_special_tokens=False)["input_ids"] if context else []
+        t_ids = self.tok(text, add_special_tokens=False)["input_ids"]
+        if self.tok.bos_token_id is not None and not c_ids:
+            c_ids = [self.tok.bos_token_id]
+        if not c_ids:                       # nothing to predict the first token from
+            c_ids, t_ids = t_ids[:1], t_ids[1:]
+        if not t_ids:
+            return None
+        ids = (c_ids + t_ids)[-256:]
+        n = min(len(t_ids), len(ids) - 1)
+        labels = [-100] * (len(ids) - n) + ids[-n:]
+        with self.lock, torch.no_grad():
+            self.model.eval()
+            out = self.model(input_ids=torch.tensor([ids], device=self.device),
+                             labels=torch.tensor([labels], device=self.device))
+        return float(out.loss)
+
     def continue_text(self, text: str, max_new_tokens: int = 24, temperature: float = 0.7) -> str:
         """Let the weights go on from ``text`` (no prompt format around it), one line."""
         if not self.available:

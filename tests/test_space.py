@@ -179,6 +179,7 @@ class FakeTutor:
             {"key": "ember.father.name", "questions": ["Babanın adı ne?"], "answer": "Babamın adı Hamza."}],
             "reply": "Tamam."},
         "Ateş sıcaktır, dokunma.": {"question": False, "ember_name": None, "facts": [], "reply": "Tamam."},
+        "Yanlış söyledin.": {"question": False, "ember_name": None, "facts": [], "tone": -0.8},
     }
 
     def __init__(self, model):
@@ -326,3 +327,25 @@ def test_birth_shortcut_is_gone(client):
 def test_mind_endpoints_without_a_real_model(client):
     assert client.get("/api/mind/concepts").json()["available"] is False
     assert client.get("/api/mind/layers").json()["available"] is False
+
+
+def test_chemistry_dials_rise_and_fade_slowly():
+    from ember.chemistry import Chemistry
+    c = Chemistry(at=1000.0)
+    c.pulse("octopamine", 0.5, now=1000.0)
+    assert abs(c.octopamine - 0.5) < 1e-9
+    c.decay(1090.0)                                   # one half-life later
+    assert abs(c.octopamine - 0.25) < 1e-6
+    c.pulse("dopamine", 2.0, now=1090.0)              # saturates at 1
+    assert c.dopamine == 1.0 and c.unease == 0.0
+
+
+def test_a_message_is_a_touch_and_a_harsh_tone_makes_it_uneasy(client):
+    rt = client.app.state.ember
+    rt.chem.levels.update(octopamine=0.0, unease=0.0)
+    _events(client.post("/api/prompt", json={"text": "Merhaba"}))
+    st = client.get("/api/state").json()
+    levels = {c["key"]: c["level"] for c in st["chemicals"]}
+    assert levels["octopamine"] > 0.3                 # touched
+    rt.digest("Yanlış söyledin.")
+    assert rt.chem.unease > 0.4                        # the parent read the tone, no keyword rules

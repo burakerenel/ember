@@ -38,6 +38,7 @@ from .corpus import Corpus
 from .dna import DNA
 from . import journal
 from . import feeding, mindview
+from .chemistry import LABELS_TR as CHEM_TR, Chemistry
 from .knowledge import ANSWER, THINK, Knowledge, age_lessons
 from .life import Life
 from .mood import joy_after, loneliness, mood
@@ -106,6 +107,11 @@ class EmberRuntime:
         self._journal(self.life)
         self.name: str | None = saved.get("name")
         self.last_meal = tuple(saved["last_meal"]) if saved.get("last_meal") else None
+        chem = saved.get("chem") or {}
+        self.chem = Chemistry(chem.get("levels"), chem.get("at"))   # dopamine, octopamine, unease
+        self._surprise_base: float | None = saved.get("surprise_base")
+        self.last_surprise: float | None = None
+        self.last_prompt, self.last_prompt_answer = "", ""
         self.last_question = ""
         self.last_contact: float = saved.get("last_contact", time.time())
         self.joy: float = saved.get("joy", 0.0)
@@ -175,6 +181,7 @@ class EmberRuntime:
     def _save_state(self) -> None:
         self.state_path.write_text(json.dumps({
             "dna": f"dna_{self.life.dna.fingerprint}.json", "name": self.name, "last_meal": self.last_meal,
+            "chem": self.chem.to_json(), "surprise_base": self._surprise_base,
             "last_contact": self.last_contact, "joy": self._joy_now(),
             "body": {"fatigue": self.life.body.fatigue, "asleep": self.life.body.asleep,
                      "stress": self.life.body.stress, "at": time.time()},
@@ -203,6 +210,9 @@ class EmberRuntime:
             now = time.time()
             dt, last = now - last, now
             with self.lock:
+                self.chem.decay(now)
+                self.life.body.arousal = self.chem.octopamine        # touch keeps it up and awake
+                self.life.body.unease = self.chem.unease
                 try:
                     self.life.beat(dt=min(dt, 5.0))
                 except Exception:  # never let one bad beat kill the life
@@ -249,7 +259,8 @@ class EmberRuntime:
             topic = self.knowledge.sample(age)[0]
             life.practising, life.activity_detail = True, topic[:80]
             try:
-                loss = self.mind.fit(sample, steps=4, lr=self.cfg.learn_lr * 0.5, save=(n % 50 == 0),
+                keen = 1.0 + self.chem.dopamine                      # a recent good question: it practises harder
+                loss = self.mind.fit(sample, steps=4, lr=self.cfg.learn_lr * 0.5 * keen, save=(n % 50 == 0),
                                      stop=self.calling)
                 if n % 50 == 0:
                     life._emit("practised", rounds=50, loss=round(loss, 4) if loss else None)
@@ -290,8 +301,13 @@ class EmberRuntime:
                 with self.lock:
                     ids = life.memory.add_lessons([Lesson("teaching", m.question, m.answer, 0.6)])
                     life.memory.mark_trained(ids)      # already in the weights; pruned as text later
+            dopamine = None
+            if m.after is not None and m.before > 0 and m.after < m.before:
+                # dopamine: how much less surprised the answer left it
+                dopamine = self.chem.pulse("dopamine", min(1.0, 3.0 * (m.before - m.after) / m.before))
             life._emit("fed", question=m.question, answer=m.answer, before=round(m.before, 3),
-                       after=None if m.after is None else round(m.after, 3), rewarded=m.rewarded)
+                       after=None if m.after is None else round(m.after, 3), rewarded=m.rewarded,
+                       dopamine=None if dopamine is None else round(dopamine, 3))
         with self.lock:
             self._save_state()
         return m
@@ -412,6 +428,12 @@ class EmberRuntime:
             if facts:
                 self.joy = self._joy_now() + (0.5 if u.name else 0.15)
                 self.joy_at = time.time()
+            if u.tone is not None:
+                if u.tone < -0.1:
+                    level = self.chem.pulse("unease", min(1.0, -u.tone * 0.6))
+                    self.life._emit("uneasy", source="tone", tone=round(u.tone, 2), level=round(level, 3))
+                elif u.tone > 0.1:
+                    self.chem.levels["unease"] *= 1.0 - 0.5 * u.tone      # kindness settles it
             self._save_state()
             self.life._emit("understood", question=u.is_question, facts=len(u.facts),
                             lessons=len(ids), name=u.name)
@@ -459,6 +481,7 @@ class EmberRuntime:
         with self._callers_lock:
             self._callers += 1
             self.calling.set()
+        self.chem.pulse("octopamine", 0.35)    # a touch: it wakes up and stays up for a while
         self.interrupt()                       # a new message cuts the answer it was giving
         return self._converse(text)
 
@@ -495,10 +518,12 @@ class EmberRuntime:
                     self.joy = self._joy_now() + 0.05
                     self.joy_at = self.last_contact = time.time()
                     self._save_state()
-                    temperature = 0.6 + 0.5 * life.body.stress
+                    temperature = (0.6 + 0.5 * life.body.stress + 0.15 * self.chem.octopamine
+                                   + 0.2 * self.chem.unease)
                     life.busy = True
                     life._emit("heard", chars=len(text))
                 hang_up()
+                self._feel_surprise(text)
                 self.status, self.last_answer, self.last_thought = "thinking", "", ""
                 self.last_prompt_at = time.time()
                 full = ""
@@ -521,11 +546,36 @@ class EmberRuntime:
                     self.life.busy = False
                     self.life._emit("answered", thought=self.last_thought, answer=self.last_answer,
                                     interrupted=bool(getattr(stop, "by_user", False)))
+                    self.last_prompt, self.last_prompt_answer = text, self.last_answer
                     reading = self._after_answer(text)
             yield {"done": True, "interrupted": bool(getattr(stop, "by_user", False)),
                    "reading": reading, "name": self.name}
         finally:
             hang_up()
+
+    def _feel_surprise(self, text: str) -> None:
+        """Ember's own surprise at what it hears, right after what it last said. Its
+        language model always expects the next words; when what comes is far less
+        likely than what it usually hears, unease rises. Nothing reads keywords."""
+        fn = getattr(self.mind, "surprise", None)
+        if fn is None or not self.mind.available:
+            return
+        recent = self.last_prompt and time.time() - self.last_prompt_at < 600
+        context = (f"User: {self.last_prompt}\nAssistant: {self.last_prompt_answer}\n" if recent else "")
+        try:
+            s = fn(context, f"User: {text.strip()}")
+        except Exception:
+            log.exception("surprise failed")
+            return
+        if s is None:
+            return
+        self.last_surprise = s
+        base = self._surprise_base
+        if base is not None and s > base * 1.15:
+            level = self.chem.pulse("unease", min(1.0, 1.5 * (s - base) / max(base, 1e-3)))
+            self.life._emit("uneasy", source="surprise", surprise=round(s, 3), usual=round(base, 3),
+                            level=round(level, 3))
+        self._surprise_base = s if base is None else 0.9 * base + 0.1 * s
 
     def _after_answer(self, text: str) -> bool:
         """Hand the message to the tutor. Returns True if it is read in the background."""
@@ -562,9 +612,10 @@ class EmberRuntime:
             s = self.life.snapshot()
             clock = self.life.clock
             days_since = (time.time() - self.last_contact) * clock.days_per_second()
-            m = mood(stress=s["stress"], sleep_pressure=s["sleep_pressure"],
+            chem = self.chem.snapshot()
+            m = mood(stress=min(1.0, s["stress"] + 0.5 * chem["unease"]), sleep_pressure=s["sleep_pressure"],
                      time_pressure=clock.time_pressure(), lonely=loneliness(days_since),
-                     joy=self._joy_now(), asleep=s["asleep"],
+                     joy=self._joy_now() + 0.5 * chem["dopamine"], asleep=s["asleep"],
                      curiosity=self.life.dna.temperament.get("curiosity", 0.5))
             status = self.status or s["activity"]
             if self.listening:
@@ -593,6 +644,8 @@ class EmberRuntime:
                 "last_thought": self.last_thought,
                 "last_question": self.last_question,
                 "listening": self.listening,
+                "chemicals": [{"key": k, "label": CHEM_TR[k], "level": v} for k, v in chem.items()],
+                "surprise": None if self.last_surprise is None else round(self.last_surprise, 3),
                 "genome_hues": [round(x, 4) for x in self.life.dna.genome[:3]],
                 "temperament": self.life.dna.temperament,
                 "mind": {"available": self.mind.available, "error": getattr(self.mind, "error", None)},
