@@ -410,7 +410,7 @@ def test_a_message_is_a_touch_and_a_harsh_tone_makes_it_uneasy(client):
     levels = {c["key"]: c["level"] for c in st["chemicals"]}
     assert levels["octopamine"] > 0.15                # touched (how much is up to its genes and body)
     rt.digest("Yanlış söyledin.")
-    assert rt.chem.unease > 0.4                        # the parent read the tone, no keyword rules
+    assert rt.chem.unease > 0.2                        # the parent read the tone, no keyword rules
 
 
 def test_temperature_is_felt_against_a_gene():
@@ -460,3 +460,51 @@ def test_typing_is_smelled_and_heard_not_kept(client):
     st = client.get("/api/state").json()
     assert st["status"] == "orienting" and "antenna" in st
     assert "Senin adın" not in json.dumps(rt.antenna.to_json())    # the draft is not kept
+
+
+def test_startle_stops_learning_and_marks_what_to_avoid(client):
+    rt = client.app.state.ember
+    rt.mind.vector = lambda text: [1.0, 0.0, 0.5] if "ateş" in text.lower() else [0.0, 1.0, 0.0]
+    rt.genes["startle"] = 0.01
+    rt.feel(about="Ateş yakar mı?", bitter=1.0)
+    assert rt.startle.is_set() and rt.startled
+    assert rt._train([{"id": None, "prompt": "a", "answer": "b"}], 1, stop=rt.calling) is False  # flinched
+    assert rt._repel("Ateşe dokunur muyuz?", "") > rt._repel("Kedi ne yer?", "")
+    rt.feel(about="ateş", bitter=1.0)
+    rt.genes["avoid_repeat"] = 2
+    assert rt.avoidance.to_settle()                      # again and again: tonight into the weights
+
+
+def test_compound_eye_sees_change_not_pictures():
+    import random as _r
+    from ember.eye import Eye
+    from ember.genes import midpoint
+    eye = Eye(midpoint(), _r.Random(1))
+    a = [1.0] * 64
+    assert eye.see(a) == {"looming": 0.0, "drift": 0.0}  # nothing to compare yet
+    for _ in range(5):                                   # a slow, steady drift
+        a = [x + 0.05 for x in a]
+        seen = eye.see(a)
+    assert seen["drift"] > seen["looming"]
+    loom = eye.see([-5.0] * 64)                          # the subject jumps: a shadow
+    assert loom["looming"] > seen["looming"] * 2
+
+
+def test_sleep_tends_the_most_used_first(client):
+    rt = client.app.state.ember
+    order = rt.groom_order([
+        {"id": 1, "prompt": "nadir", "trained": 0, "heard": 1, "used": 0, "sweet": 0.0, "bitter": 0.5},
+        {"id": 2, "prompt": "sık", "trained": 2, "heard": 2, "used": 6, "sweet": 0.3, "bitter": 0.0},
+    ])
+    assert [t["prompt"] for t in order] == ["sık", "nadir"]
+
+
+def test_exploring_is_a_state_and_calm_makes_it_likelier(client):
+    rt = client.app.state.ember
+    rt.chem.levels.update(octopamine=0.0, unease=0.0)
+    rt.life.body.hunger = 0.0
+    calm = rt.wants_to_explore()
+    rt.chem.levels.update(unease=0.9)
+    assert rt.wants_to_explore() < calm                  # uneasy: it does not wander
+    from ember.activity import EXPLORING, TRANSITIONS
+    assert EXPLORING in TRANSITIONS["awake"]

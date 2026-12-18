@@ -22,7 +22,7 @@ import random
 DIALS = ("dopamine", "octopamine", "unease")
 # what the sense organs report about one moment (see senses.py)
 FEATURES = ("touch", "words", "sweet", "bitter", "learning", "novelty", "harsh", "kind", "warming", "cooling",
-            "scent", "strange_song", "familiar_song", "loud")
+            "scent", "strange_song", "familiar_song", "loud", "looming", "drift")
 BODY_STATE = ("fatigue", "hunger", "stress")
 
 # innate wiring: feature -> dial, first-generation range. Not listed: (-0.05, 0.05),
@@ -49,6 +49,10 @@ WIRING = {
     ("strange_song", "octopamine"): (0.1, 0.4),
     ("familiar_song", "unease"): (-0.3, -0.05), # its parent's rhythm calms it
     ("loud", "octopamine"): (0.05, 0.2),        # longer words than usual
+    ("looming", "unease"): (0.5, 1.0),          # many eyes firing hard at once: a shadow
+    ("looming", "octopamine"): (0.2, 0.5),
+    ("drift", "octopamine"): (0.05, 0.15),      # the subject slowly moving: something to follow
+    ("drift", "dopamine"): (0.05, 0.2),
 }
 # how the body's state at the moment scales each dial's response: gain = exp(sum m * state)
 MODULATION = {
@@ -86,7 +90,7 @@ SPECIES: dict[str, tuple[float, float]] = {
     "heat_dull": (0.5, 1.5),             # warmth dulls learning: rate * exp(cool_keen*cool - heat_dull*warm)
     "cool_keen": (0.1, 0.4),
     "work_awake": (0.3, 0.5), "work_thinking": (0.4, 0.6), "work_practising": (0.5, 0.7),
-    "work_feeding": (0.5, 0.7), "work_learning": (0.9, 1.1),
+    "work_feeding": (0.5, 0.7), "work_exploring": (0.5, 0.7), "work_learning": (0.9, 1.1),
     "effort_message": (0.002, 0.004),   # sleep pressure a message adds
     # --- stress ---------------------------------------------------------------------------
     "stress_recovery_awake": (0.2, 0.3), "stress_recovery_asleep": (0.07, 0.13),   # Ember days
@@ -114,6 +118,21 @@ SPECIES: dict[str, tuple[float, float]] = {
     "rhythm_adapt": (0.02, 0.08),        # how fast it learns its parent's typing rhythm
     "hearing_acuity": (0.5, 2.0),        # strange = z / (z + this): lower hears smaller changes
     "orient_seconds": (2.0, 6.0),        # how long it stays turned toward a scent
+    # --- vision (eye.py) -------------------------------------------------------------------------
+    "ommatidia": (24.0, 96.0),           # how many small eyes split the meaning of a message
+    "eye_spread": (0.1, 0.4),            # how different their sensitivities are (log-normal spread)
+    "loom_sharpness": (2.0, 4.0),        # looming = mean(r ** this): only strong firing at once adds up
+    # --- exploration --------------------------------------------------------------------------
+    "boldness": (0.5, 2.0),              # chance to explore = calm ** (1 / boldness): cautious or adventurous
+    "explore_step": (0.2, 1.0),          # how far past what it knows it steps (surprise, and years ahead)
+    # --- grooming order in sleep ----------------------------------------------------------------
+    "groom_use": (0.5, 1.5),             # weight of how much a trace was used today
+    "groom_taste": (0.2, 1.0),           # weight of how it tasted (sweet first, bitter last)
+    # --- escape and avoidance (avoidance.py) ----------------------------------------------------
+    "startle": (0.15, 0.35),             # one moment's unease drive above this: it flinches
+    "startle_seconds": (1.0, 4.0),       # how long a flinch keeps learning stopped
+    "avoid_half": (300.0, 1200.0),       # seconds for an avoidance mark to fade by half
+    "avoid_repeat": (2.0, 4.0),          # marked this many times: trained in as lasting avoidance in sleep
     # --- taste (taste.py) ------------------------------------------------------------------
     "bitter_caution": (0.3, 0.8),        # a bitter fact is pressed in this much more lightly
     "bitter_doubt": (1.0, 3.0),          # chance to hold a once-heard bitter trace a night = bitter ** this

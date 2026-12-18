@@ -91,7 +91,7 @@ class Meal:
 
 
 def feed(mind, tutor, candidates: list[tuple[str, str]], age: float, rng: random.Random,
-         train_steps: int = 8, lr: float = 1e-3, on_question=None, stop=None,
+         train_steps: int = 8, lr: float = 1e-3, on_question=None, stop=None, repel=None,
          margin: float = 0.03) -> Meal | None:
     """One meal: choose, ask, hear the answer, learn, measure. Returns what happened.
 
@@ -106,7 +106,9 @@ def feed(mind, tutor, candidates: list[tuple[str, str]], age: float, rng: random
     scored = [s for s in scored if s[0] is not None]
     if not scored:
         return None
-    before, concept = max(scored, key=lambda s: s[0])
+    # curiosity pulls toward what it is least sure of; an avoidance mark pushes it away
+    pull = (lambda s: s[0] * (1.0 - repel(*s[1]))) if repel is not None else (lambda s: s[0])
+    before, concept = max(scored, key=pull)
     seed = seed_word(*concept, rng, mind)
     question = clean_question(seed, mind.continue_text(f"User: {seed}", max_new_tokens=24))
     if len(question) < 2:

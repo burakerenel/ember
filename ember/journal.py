@@ -70,6 +70,19 @@ def line(ev: dict, clock: str = "") -> str | None:
         sw, bi = ev.get("sweet") or 0, ev.get("bitter") or 0
         kind = "tatlı (besleyici)" if sw > bi and sw > 0.05 else "acı (bildiğiyle çelişiyor)" if bi > 0.05 else "tatsız (zaten biliyordu)"
         return f"{at}tattı: \"{ev.get('prompt')}\" {kind}, tatlı {sw}, acı {bi}"
+    if k == "startled":
+        a = ev.get("about")
+        return f"{at}irkildi (tedirginlik dürtüsü {ev.get('drive')}), öğrenmeyi bıraktı" + (f": \"{a}\"" if a else "")
+    if k == "avoid":
+        return f"{at}bundan uzak duruyor ({ev.get('count')}. kez): \"{ev.get('about')}\""
+    if k == "avoided":
+        return f"{at}uykuda kalıcı kaçınma ağırlıklara işlendi: \"{ev.get('about')}\""
+    if k == "explored":
+        return f"{at}keşfe çıktı, bildiğinin kenarına: \"{ev.get('question')}\""
+    if k == "groomed":
+        left = (ev.get("total") or 0) - (ev.get("tended") or 0)
+        return (f"{at}uykuda sırayla toparladı: {ev.get('tended')}/{ev.get('total')} iz, en çok kullandığından başlayarak"
+                + (f"; {left} iz uyandığı için bekliyor" if left else ""))
     if k == "held":
         return f"{at}acı bir bilgiyi bu gece sindirmedi, bir gece daha bekletiyor: {', '.join(ev.get('prompts') or [])}"
     if k == "paused":

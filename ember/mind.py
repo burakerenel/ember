@@ -170,6 +170,9 @@ class Mind:
                         break
                     out = peft_model(input_ids=ids, labels=labels)
                     out.loss.backward()
+                    if stop is not None and stop.is_set():   # a startle mid-step: nothing is written
+                        opt.zero_grad()
+                        break
                     torch.nn.utils.clip_grad_norm_(peft_model.parameters(), 1.0)
                     opt.step()
                     opt.zero_grad()
@@ -223,6 +226,9 @@ class Mind:
                     ids[i, :n], labels[i, :n], mask[i, :n] = x[0], y[0], 1
                 out = self.model(input_ids=ids, attention_mask=mask, labels=labels)
                 out.loss.backward()
+                if stop is not None and stop.is_set():       # a startle mid-step: nothing is written
+                    opt.zero_grad()
+                    break
                 torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                 opt.step()
                 opt.zero_grad()
@@ -234,6 +240,47 @@ class Mind:
             self.model.eval()
             if save and step:
                 self.save()
+        return loss_val
+
+    def vector(self, text: str) -> list[float] | None:
+        """A rough vector for ``text``: the mean of its tokens' input embeddings."""
+        if not self.available or not text.strip():
+            return None
+        import torch
+        ids = self.tok(text, add_special_tokens=False)["input_ids"][:64]
+        if not ids:
+            return None
+        with torch.no_grad():
+            emb = self.model.get_input_embeddings().weight
+            return emb[torch.tensor(ids, device=emb.device)].float().mean(0).cpu().tolist()
+
+    def avoid(self, text: str, steps: int = 4, lr: float = 1e-4) -> float | None:
+        """Make ``text`` less likely to come out of the weights (unlikelihood:
+        minimise -log(1 - p) of its tokens). Only for a brain Ember trains all of."""
+        if not self.available or not getattr(self, "full_train", False):
+            return None
+        import torch
+        ids = self.tok(text, add_special_tokens=False)["input_ids"]
+        if self.tok.bos_token_id is not None:
+            ids = [self.tok.bos_token_id] + ids
+        if len(ids) < 2:
+            return None
+        x = torch.tensor([ids], device=self.device)
+        loss_val = None
+        with self.lock:
+            self.model.train()
+            opt = torch.optim.SGD(self.model.parameters(), lr=lr)
+            for _ in range(steps):
+                logits = self.model(input_ids=x).logits[0, :-1].float()
+                p = torch.softmax(logits, -1).gather(1, x[0, 1:, None]).squeeze(1)
+                loss = -torch.log((1.0 - p).clamp_min(1e-6)).mean()
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+                opt.step()
+                opt.zero_grad()
+                loss_val = float(loss.detach())
+            self.model.eval()
+            self.save()
         return loss_val
 
     def loss(self, prompt: str, answer: str) -> float | None:

@@ -159,3 +159,16 @@ def test_the_brain_grows_without_forgetting(tmp_path):
     assert any(f > 0 for f in snap["layers"][0]["fire"])
     again = Mind("newborn", tmp_path / "brain", seed=3)       # a restart loads the grown brain
     assert again.available and len(again.model.model.layers) == 5
+
+
+def test_vector_and_lasting_avoidance_on_a_real_newborn(tmp_path):
+    """The concept vector comes from its own embeddings; avoidance makes a question
+    less likely to come out of the weights."""
+    mind = Mind("newborn", tmp_path / "brain", seed=4)
+    assert mind.available
+    v = mind.vector("Ateş yakar mı?")
+    assert v and len(v) == mind.model.config.hidden_size
+    text = "User: Ateş yakar mı?"
+    before = mind.surprise("", text)
+    mind.avoid(text, steps=4, lr=1e-2)
+    assert mind.surprise("", text) > before

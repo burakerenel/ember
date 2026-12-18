@@ -7,6 +7,7 @@ else keeps a flag of its own.
 
     awake ──► thinking      answering a message
           ──► practising    going over its curriculum on its own
+          ──► exploring     wandering to the edge of what it knows
           ──► feeding       asking its own question at a meal
           ──► learning      training a fact it just heard into the weights
           ──► consolidating fell asleep: the day's short-term traces go into the weights
@@ -31,19 +32,21 @@ from typing import Callable, Iterator
 AWAKE = "awake"
 THINKING = "thinking"
 PRACTISING = "practising"
+EXPLORING = "exploring"
 FEEDING = "feeding"
 LEARNING = "learning"
 CONSOLIDATING = "consolidating"
 PRUNING = "pruning"
 SLEEPING = "sleeping"
 
-WORK = (THINKING, PRACTISING, FEEDING, LEARNING)
+WORK = (THINKING, PRACTISING, EXPLORING, FEEDING, LEARNING)
 SLEEP = (CONSOLIDATING, PRUNING, SLEEPING)
 
 TRANSITIONS: dict[str, tuple[str, ...]] = {
     AWAKE: WORK + (CONSOLIDATING,),
     THINKING: (AWAKE,),
     PRACTISING: (AWAKE,),
+    EXPLORING: (AWAKE,),
     FEEDING: (AWAKE,),
     LEARNING: (AWAKE,),
     CONSOLIDATING: (PRUNING, AWAKE),

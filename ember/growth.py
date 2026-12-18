@@ -66,6 +66,7 @@ class Brain:
         self.activity: list[list[float]] = []      # last token, per layer per neuron (while thinking)
         self.modulation = 1.0                      # 1 + neuromod * octopamine, set by the server
         self.landed: list[dict] = []               # last night: where each new trace landed (RAM only)
+        self.tended: list[int] = []                # last night: the order layers were tended in
         self._hooks: list = []
         self._capture = False
         self._sums: list | None = None
@@ -166,7 +167,7 @@ class Brain:
         new = self._mean_loss(traces) if traces else None
         old = self._mean_loss(replay) if replay else None
         novelty = (new / old) if (new and old) else 1.0
-        quiet_share, pruned = [], 0
+        quiet_share, pruned, use, cuts = [], 0, {}, {}
         for li, a in enumerate(acts):
             info = rec["layers"][li]
             if a is None:
@@ -174,17 +175,27 @@ class Brain:
                 continue
             live = [i for i, p in enumerate(info["pruned"]) if not p]
             mean = sum(a[i] for i in live) / max(1, len(live))
+            use[li] = mean
             quiet = [i for i in live if a[i] < g["quiet_level"] * mean]
             quiet_share.append(len(quiet) / max(1, len(live)))
-            # prune the quietest, never more than prune_share of the layer a night
-            cut = sorted(quiet, key=lambda i: a[i])[:int(g["prune_share"] * len(live))]
-            if cut and not (stop is not None and stop.is_set()):
-                self._prune(li, cut)
-                pruned += len(cut)
+            # the quietest, never more than prune_share of the layer a night
+            cuts[li] = sorted(quiet, key=lambda i: a[i])[:int(g["prune_share"] * len(live))]
+        # grooming order: the layer it used most today is tended first; woken early,
+        # the least used ones are left untended
+        tended = []
+        for li in sorted(use, key=lambda k: -use[k]):
+            if stop is not None and stop.is_set():
+                break
+            if cuts[li]:
+                self._prune(li, cuts[li])
+                pruned += len(cuts[li])
+            tended.append(li)
+        self.tended = tended
         used = 1.0 - (sum(quiet_share) / max(1, len(quiet_share)))
         crowding = used * novelty
         ev = {"at": time.time(), "version": rec["version"], "crowding": round(crowding, 3),
-              "used": round(used, 3), "novelty": round(novelty, 3), "pruned": pruned, "grew": None}
+              "used": round(used, 3), "novelty": round(novelty, 3), "pruned": pruned, "grew": None,
+              "tended": tended}
         if crowding > g["growth_threshold"] and not (stop is not None and stop.is_set()):
             ev["grew"] = self._grow()
             ev["version"] = rec["version"]
@@ -301,4 +312,5 @@ class Brain:
             layers.append({"born_in": info.get("born_in", 1), "born": info["born"], "pruned": info["pruned"],
                            "fire": [round(x / peak, 2) if peak else 0.0 for x in a]})
         return {"available": True, "version": rec["version"], "layers": layers,
-                "events": rec["events"][-5:], "landed": self.landed, "thinking": self._capture}
+                "events": rec["events"][-5:], "landed": self.landed, "tended": self.tended,
+                "thinking": self._capture}

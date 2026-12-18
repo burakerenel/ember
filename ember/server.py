@@ -40,7 +40,7 @@ from .corpus import Corpus
 from .dna import DNA
 from . import journal
 from . import feeding, growth, mindview
-from .activity import AWAKE, CONSOLIDATING, FEEDING, LEARNING, PRACTISING, SLEEPING, THINKING
+from .activity import AWAKE, CONSOLIDATING, EXPLORING, FEEDING, LEARNING, PRACTISING, SLEEPING, THINKING
 from .chemistry import LABELS_TR as CHEM_TR, Chemistry
 from .knowledge import ANSWER, THINK, Knowledge, age_lessons
 from .life import Life
@@ -48,6 +48,8 @@ from .mood import loneliness, mood
 from .senses import Senses
 from .taste import taste
 from .antenna import Antenna
+from .avoidance import Avoidance, Either
+from .eye import Eye
 from .nebula import render_face
 from .teach import Lesson, format_prompt, understand
 
@@ -61,6 +63,8 @@ STATUS_TR = {
     "feeding": "merak ettiğini soruyor",
     "listening": "dinliyor, birazdan bakacak",
     "orienting": "bir şey geliyor, kokusunu alıyor",
+    "startled": "irkildi, öğrenmeyi bıraktı",
+    "exploring": "bildiğinin kenarında dolaşıyor",
 }
 
 
@@ -121,6 +125,10 @@ class EmberRuntime:
         self._taste_base: float | None = saved.get("taste_base")    # how surprising answers usually are
         self._warm_felt = self._cool_felt = 0.0
         self.antenna = Antenna(self.genes, saved.get("antenna"))             # smell and hearing
+        self.startle = threading.Event()                                   # the escape reflex
+        self._startled_at = 0.0
+        self.avoidance = Avoidance(self.genes)                             # RAM only
+        self.eye = Eye(self.genes, self.life.dna.rng("eye"))               # compound eye, RAM only
         self._usual_len: float | None = saved.get("usual_len")
         self.last_surprise: float | None = None
         self.last_prompt, self.last_prompt_answer = "", ""
@@ -200,14 +208,41 @@ class EmberRuntime:
                      "stress": self.life.body.stress, "hunger": self.life.body.hunger, "at": time.time()},
         }, ensure_ascii=False, indent=2))
 
-    def feel(self, **features) -> dict:
-        """One moment through the sense layer (see senses.py). Returns the drives."""
+    def feel(self, about: str | None = None, **features) -> dict:
+        """One moment through the sense layer (see senses.py). Returns the drives.
+        ``about`` is the concept that caused it, if there is one: a sharp rise of
+        unease startles Ember and marks that concept to be avoided (avoidance.py)."""
         with self.lock:
             drives = self.senses.feel(features, self.life.body, self.chem)
             if drives["unease"] > 0:
                 self.life._emit("uneasy", features={k: round(v, 3) for k, v in features.items()},
                                 level=round(self.chem.unease, 3))
+            if drives["unease"] > self.genes["startle"]:
+                self.startle.set()                   # learning under way stops before its next update
+                self._startled_at = time.time()
+                self.life.doing.note("irkildi")
+                self.life._emit("startled", drive=round(drives["unease"], 3), about=(about or "")[:80])
+                if about:
+                    try:
+                        vec = self.mind.vector(about) if hasattr(self.mind, "vector") else None
+                    except Exception:
+                        vec = None
+                    m = self.avoidance.mark(vec, drives["unease"], about)
+                    if m is not None:
+                        self.life._emit("avoid", about=m.text, count=m.count)
             return drives
+
+    def _repel(self, q: str, a: str) -> float:
+        if not self.avoidance.marks or not hasattr(self.mind, "vector"):
+            return 0.0
+        try:
+            return self.avoidance.repel(self.mind.vector(f"{q} {a}"))
+        except Exception:
+            return 0.0
+
+    @property
+    def startled(self) -> bool:
+        return self.startle.is_set()
 
     def taste(self, trace_ids: list[int]) -> list:
         """Taste new traces before they are eaten (taste.py); the taste goes through
@@ -224,7 +259,7 @@ class EmberRuntime:
             self.life.hippocampus.set_taste(t["id"], tt.sweet, tt.bitter)
             a = self.genes["surprise_adapt"]
             self._taste_base = tt.surprise if self._taste_base is None else (1 - a) * self._taste_base + a * tt.surprise
-            self.feel(sweet=tt.sweet, bitter=tt.bitter)
+            self.feel(about=t["prompt"], sweet=tt.sweet, bitter=tt.bitter)
             self.life._emit("tasted", prompt=t["prompt"], sweet=round(tt.sweet, 3), bitter=round(tt.bitter, 3))
             tastes.append(tt)
         return tastes
@@ -287,6 +322,8 @@ class EmberRuntime:
                     self.life.beat(dt=min(dt, 5.0))
                 except Exception:  # never let one bad beat kill the life
                     log.exception("beat failed")
+                if self.startle.is_set() and time.time() - self._startled_at > self.genes["startle_seconds"]:
+                    self.startle.clear()
                 # warm and cool cells answer to change: the machine heating up or cooling off
                 body = self.life.body
                 rise, fall = body.warm - self._warm_felt, body.cool - self._cool_felt
@@ -310,6 +347,7 @@ class EmberRuntime:
             life = self.life
             g = self.genes
             if (not life.doing.free or life.body.asleep or self.calling.is_set() or self._pending
+                    or self.startle.is_set()
                     or life.body.capacity < g["rest_below"] or not self.mind.available):
                 continue
             age = max(1.0, life.age_years)
@@ -322,14 +360,20 @@ class EmberRuntime:
                 continue
             if not getattr(self.mind, "full_train", False):
                 continue
-            today = [(t["prompt"], t["answer"]) for t in life.hippocampus.traces()]
+            if rng.random() < self.wants_to_explore():
+                self.explore(age, rng)
+                continue
+            traces_today = life.hippocampus.traces()
+            today = [(t["prompt"], t["answer"]) for t in traces_today]
             # the more it heard today, the more it goes over it; a curious mind leans to lessons
             p_today = len(today) / (len(today) + g["practice_today"])
             p_lesson = life.dna.temperament.get("curiosity", 0.5)
 
             def sample():
                 if today and rng.random() < p_today:
-                    return rng.choice(today)       # going over what it heard today
+                    t = rng.choice(traces_today)     # going over what it heard today
+                    life.hippocampus.use([t["id"]])
+                    return t["prompt"], t["answer"]
                 if rng.random() < p_lesson:
                     q, a = self.knowledge.sample(age)
                     # sometimes it overhears the whole exchange: that is how it learns to ask
@@ -348,6 +392,45 @@ class EmberRuntime:
                         life._emit("practised", rounds=50, loss=round(loss, 4) if loss else None)
                 except Exception:
                     log.exception("idle learning failed")
+
+    def wants_to_explore(self) -> float:
+        """Fed, calm and under-stimulated, it wanders (the opposite of escape). No
+        threshold: the chance is calm ** (1 / boldness), and calm is read from the
+        body and the dials; a slow drift seen by the eye draws it on."""
+        body, c = self.life.body, self.chem
+        calm = (1.0 - body.hunger) * (1.0 - c.unease) * (1.0 - c.octopamine) * (1.0 - body.warm)
+        calm = min(1.0, calm * (1.0 + self.eye.last.get("drift", 0.0)))
+        return calm ** (1.0 / self.genes["boldness"])
+
+    def explore(self, age: float, rng: random.Random) -> str | None:
+        """One step to the edge of what it knows: of a few things a little ahead of its
+        age, the one whose surprise is closest to ``usual * (1 + explore_step)``, pushed
+        away from avoided places. Then it goes over it a little."""
+        g, mind = self.genes, self.mind
+        ahead = age + g["explore_step"]                 # a little ahead of its age
+        cands = [self.knowledge.sample(ahead) for _ in range(8)]
+        base = self._taste_base
+        scored = []
+        for q, a in cands:
+            l = mind.loss(q, a)
+            if l is None:
+                continue
+            base = base or l
+            target = base * (1.0 + g["explore_step"])
+            scored.append((abs(l - target) / target + self._repel(q, a), q, a, l))
+        if not scored:
+            return None
+        _, q, a, l = min(scored)
+        with self.life.doing.doing(EXPLORING, q[:80]) as ok:
+            if not ok:
+                return None
+            try:
+                mind.fit(lambda: (q, a), steps=2, lr=self._lr(g["practice_lr"]), save=False,
+                         stop=Either(self.calling, self.startle))
+                self.life._emit("explored", question=q, surprise=round(l, 3))
+            except Exception:
+                log.exception("exploring failed")
+        return q
 
     def _lr(self, scale: float = 1.0) -> float:
         """Plasticity right now: the gene, sharper after a good question (dopamine)
@@ -377,7 +460,8 @@ class EmberRuntime:
                 # a hungrier Ember eats more: more training steps on the answer
                 steps = max(1, round(self.cfg.learn_epochs * (1.0 + life.body.hunger)))
                 m = feeding.feed(self.mind, self.tutor, candidates, age, rng, lr=self._lr(),
-                                 train_steps=steps, on_question=asked, stop=self.calling,
+                                 train_steps=steps, on_question=asked, stop=Either(self.calling, self.startle),
+                                 repel=self._repel,
                                  margin=self.genes["reward_margin"])
             except Exception:
                 log.exception("feeding failed")
@@ -466,14 +550,45 @@ class EmberRuntime:
                 self.life._emit("brain", **{k: v for k, v in ev.items() if k != "at"})
             except Exception:
                 log.exception("growth failed")
-        if not self._train(traces + replay, self.cfg.learn_epochs, stop=self.calling, consolidate=True):
+        # grooming order: the most used and best tasting first, the rarely touched last,
+        # one at a time; woken early, what is left untended waits for the next sleep
+        order = self.groom_order(traces)
+        share = [[] for _ in order]
+        for i, r in enumerate(replay):
+            share[i % max(1, len(order))].append(r)
+        tended = 0
+        for t, rp in zip(order, share):
+            if not self._train([t] + rp, self.cfg.learn_epochs, stop=self.calling, consolidate=True):
+                break
+            tended += 1
+        self.life._emit("groomed", tended=tended, total=len(order),
+                        order=[t["prompt"][:40] for t in order][:12])
+        if tended < len(order):
             self._dreamt_night = -1
             return
+        for m in self.avoidance.to_settle():            # repeated again and again: into the weights
+            if self.calling.is_set():
+                break
+            try:
+                if hasattr(self.mind, "avoid") and self.mind.avoid(format_prompt(m.text)) is not None:
+                    m.lasting = True
+                    self.life._emit("avoided", about=m.text, count=m.count)
+            except Exception:
+                log.exception("lasting avoidance failed")
         if brain is not None:
             try:
                 brain.landed = brain.landed_for(traces)      # where each new thing landed (RAM only)
             except Exception:
                 log.exception("could not trace where lessons landed")
+
+    def groom_order(self, traces: list[dict]) -> list[dict]:
+        """Priority from today's actual use and taste, weighted by genes."""
+        g = self.genes
+
+        def priority(t: dict) -> float:
+            use = t.get("trained", 0) + t.get("heard", 1) + t.get("used", 0)
+            return g["groom_use"] * math.log1p(use) + g["groom_taste"] * (t.get("sweet", 0.0) - t.get("bitter", 0.0))
+        return sorted(traces, key=priority, reverse=True)
 
     def _replay(self, n: int) -> list[dict]:
         """Generative replay (pseudo-rehearsal): Ember asks itself questions (its age's
@@ -521,6 +636,8 @@ class EmberRuntime:
 
         pairs = [(l["prompt"], l["answer"]) for l in lessons]
         ids = [l["id"] for l in lessons if l.get("id") is not None]
+        if stop is not None:
+            stop = Either(stop, self.startle)          # a message, or a flinch
         try:
             if stop is not None and "stop" in inspect.signature(self.mind.learn).parameters:
                 self.learn_loss = self.mind.learn(pairs, epochs=epochs, lr=self.cfg.learn_lr,
@@ -552,7 +669,8 @@ class EmberRuntime:
             bitter = max((l.get("bitter", 0.0) for l in lessons), default=0.0)
             epochs = max(1, round(self.cfg.learn_epochs * self.genes["imprint"]
                                   * (1.0 - self.genes["bitter_caution"] * bitter)))
-            if ok and not self.calling.is_set() and self._train(lessons, epochs, stop=self.calling):
+            if ok and not self.calling.is_set() and not self.startle.is_set() and \
+                    self._train(lessons, epochs, stop=self.calling):
                 return True
         self._pending = sorted(set(self._pending) | set(trace_ids))
         return False
@@ -564,7 +682,7 @@ class EmberRuntime:
                 text = self._inbox.get(timeout=0.5)
             except queue.Empty:
                 life = self.life
-                if (self._pending and not self.calling.is_set() and life.doing.free
+                if (self._pending and not self.calling.is_set() and not self.startle.is_set() and life.doing.free
                         and not life.body.asleep and self.mind.available):
                     ids, self._pending = self._pending, []
                     try:
@@ -590,7 +708,7 @@ class EmberRuntime:
                 self.name = u.name
             self._save_state()
         if u.tone is not None:
-            self.feel(harsh=max(0.0, -u.tone), kind=max(0.0, u.tone))
+            self.feel(about=text if u.tone < 0 else None, harsh=max(0.0, -u.tone), kind=max(0.0, u.tone))
             self.life._emit("understood", question=u.is_question, facts=len(u.facts),
                             lessons=len(ids), name=u.name)
         if ids and self.mind.available:
@@ -644,6 +762,12 @@ class EmberRuntime:
         # "words" is relative to how much it usually hears: the sense organ adapts too
         usual = self._usual_len or float(len(text))
         self.feel(touch=1.0, words=len(text) / (len(text) + usual))
+        try:                                   # the compound eye: how the meaning moved
+            seen = self.eye.see(self.mind.vector(text) if hasattr(self.mind, "vector") else None)
+            if seen["looming"] or seen["drift"]:
+                self.feel(about=text, looming=seen["looming"], drift=seen["drift"])
+        except Exception:
+            log.exception("vision failed")
         a = self.genes["surprise_adapt"]
         self._usual_len = (1.0 - a) * usual + a * len(text)
         self.interrupt()                       # a new message cuts the answer it was giving
@@ -738,7 +862,7 @@ class EmberRuntime:
         self.last_surprise = s
         base = self._surprise_base
         if base is not None and base > 0:
-            self.feel(novelty=max(0.0, (s - base) / base))
+            self.feel(about=text, novelty=max(0.0, (s - base) / base))
         a = self.genes["surprise_adapt"]
         self._surprise_base = s if base is None else (1.0 - a) * base + a * s
 
@@ -783,6 +907,8 @@ class EmberRuntime:
             status = s["activity"]
             if self.listening and status != THINKING:
                 status = "listening"
+            elif self.startled and status != THINKING:
+                status = "startled"                      # flinched: learning stopped
             elif self.orienting and status == AWAKE:
                 status = "orienting"                     # someone is typing: it smells what is coming
             elif status == CONSOLIDATING and not s["asleep"]:
@@ -813,6 +939,9 @@ class EmberRuntime:
                 "surprise": None if self.last_surprise is None else round(self.last_surprise, 3),
                 "senses": self.senses.snapshot(),
                 "antenna": {k: v for k, v in self.antenna.last.items() if k != "at"},
+                "avoid": self.avoidance.snapshot(),
+                "eye": self.eye.last,
+                "explore": round(self.wants_to_explore(), 3),
                 "thermal": {"celsius": None if self.life.body.celsius is None else round(self.life.body.celsius, 1),
                             "preferred": round(self.genes["pref_celsius"], 1),
                             "tolerance": round(self.genes["temp_tolerance"], 1),

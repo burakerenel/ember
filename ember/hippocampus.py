@@ -40,6 +40,7 @@ class Trace:
     bitter: float = 0.0    # or news that contradicts what it knows
     heard: int = 1         # how many times this key was heard (a repeated contradiction is believed)
     held: int = 0          # nights it was held back for being bitter
+    used: int = 0          # times it was gone over today (practice, a meal)
 
 
 class Hippocampus:
@@ -87,6 +88,12 @@ class Hippocampus:
         with self._lock:
             if i in self._traces:
                 self._traces[i].sweet, self._traces[i].bitter = sweet, bitter
+
+    def use(self, ids: list[int]) -> None:
+        with self._lock:
+            for i in ids:
+                if i in self._traces:
+                    self._traces[i].used += 1
 
     def hold(self, ids: list[int]) -> None:
         """Bitter traces kept back from tonight's sleep (one night at most)."""
