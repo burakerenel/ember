@@ -1,0 +1,36 @@
+# Ember runs inside the container so its sandboxed commands never touch the host.
+# CPU-first. For an NVIDIA GPU build with:  --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu121
+FROM python:3.12-slim
+
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
+ARG WITH_LLM=0
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        curl procps python3-tk tini \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd -m -u 1000 ember
+WORKDIR /app
+
+COPY requirements.txt requirements-llm.txt ./
+RUN pip install --no-cache-dir torch --index-url ${TORCH_INDEX} \
+ && pip install --no-cache-dir -r requirements.txt pytest \
+ && if [ "$WITH_LLM" = "1" ]; then pip install --no-cache-dir -r requirements-llm.txt; fi
+
+COPY ember ./ember
+COPY tests ./tests
+
+ENV EMBER_HOME=/data \
+    EMBER_SANDBOX=/data/sandbox \
+    EMBER_ALLOW_EXEC=1 \
+    EMBER_MODE=dev \
+    EMBER_SECONDS_PER_YEAR=60 \
+    EMBER_BASE_MODEL=HuggingFaceTB/SmolLM2-135M \
+    PYTHONUNBUFFERED=1
+
+RUN mkdir -p /data && chown ember:ember /data
+USER ember
+VOLUME ["/data"]
+
+ENTRYPOINT ["tini", "--", "python", "-m", "ember"]
+CMD ["run"]

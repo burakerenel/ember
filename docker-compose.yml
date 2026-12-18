@@ -1,0 +1,31 @@
+services:
+  ember:
+    build: .
+    image: ember:latest
+    command: ["run"]
+    volumes:
+      - ember-data:/data
+    environment:
+      EMBER_MODE: dev            # "life" discards the DNA seed: unrepeatable individuals
+      EMBER_SECONDS_PER_YEAR: 60 # one year of life per minute
+    # Keep the sandbox contained: no host mounts, limited resources.
+    read_only: false
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 4g
+    cpus: 2
+
+  # Desktop window on Linux (X11). Run `xhost +local:` on the host first.
+  ember-gui:
+    profiles: ["gui"]
+    build: .
+    image: ember:latest
+    command: ["gui"]
+    environment:
+      DISPLAY: ${DISPLAY:-:0}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - ember-data:/data
+
+volumes:
+  ember-data:
