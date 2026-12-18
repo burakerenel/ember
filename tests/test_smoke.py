@@ -74,16 +74,22 @@ def test_life_loop_ticks(tmp_path):
 
 def test_sleep_consolidates(tmp_path):
     from ember.life import Life
-    life = Life(make_cfg(tmp_path, exec=True))
+    life = Life(make_cfg(tmp_path, spy=60.0 * 365, exec=True))   # one Ember day per minute
     for _ in range(5):
         life.beat(dt=0.1, vitals={})
     life.body.fatigue = 1.0
     life.beat(dt=0.1, vitals={})                  # falls asleep
     assert life.body.asleep
-    for _ in range(30):
+    phases = []
+    for _ in range(300):
         life.beat(dt=1.0, vitals={})
+        phases.append(life.activity)
+        if not life.body.asleep:
+            break
     assert not life.body.asleep                   # rested and woke up
-    assert any(e["kind"] == "dream" for e in life.events)
+    kinds = [e["kind"] for e in life.events]
+    assert "dream" in kinds and "prune" in kinds
+    assert phases.index("pruning") < phases.index("sleeping")
 
 
 def test_marriage_merges_instincts():

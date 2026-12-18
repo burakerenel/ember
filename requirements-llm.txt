@@ -1,4 +1,4 @@
 # Optional: load the base language model (default HuggingFaceTB/SmolLM2-135M)
-transformers>=4.44
+transformers>=4.56
 peft>=0.12
 accelerate>=0.33

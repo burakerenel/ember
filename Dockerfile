@@ -14,7 +14,7 @@ WORKDIR /app
 
 COPY requirements.txt requirements-llm.txt ./
 RUN pip install --no-cache-dir torch --index-url ${TORCH_INDEX} \
- && pip install --no-cache-dir -r requirements.txt pytest \
+ && pip install --no-cache-dir -r requirements.txt pytest httpx \
  && if [ "$WITH_LLM" = "1" ]; then pip install --no-cache-dir -r requirements-llm.txt; fi
 
 COPY ember ./ember
@@ -24,13 +24,15 @@ ENV EMBER_HOME=/data \
     EMBER_SANDBOX=/data/sandbox \
     EMBER_ALLOW_EXEC=1 \
     EMBER_MODE=dev \
-    EMBER_SECONDS_PER_YEAR=60 \
+    EMBER_SECONDS_PER_DAY=60 \
+    HF_HOME=/data/hf \
     EMBER_BASE_MODEL=HuggingFaceTB/SmolLM2-135M \
     PYTHONUNBUFFERED=1
 
 RUN mkdir -p /data && chown ember:ember /data
 USER ember
 VOLUME ["/data"]
+EXPOSE 8000
 
 ENTRYPOINT ["tini", "--", "python", "-m", "ember"]
 CMD ["run"]

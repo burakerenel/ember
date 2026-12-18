@@ -20,6 +20,8 @@ class Lineage:
 
     def register(self, fingerprint: str, born_at: float, parents: list[str] | None = None,
                  temperament: dict | None = None) -> int:
+        if fingerprint in self.data["individuals"]:      # continuing an existing life
+            return self.data["individuals"][fingerprint]["generation"]
         parents = parents or []
         gens = [self.data["individuals"][p]["generation"] for p in parents if p in self.data["individuals"]]
         generation = (max(gens) + 1) if gens else 0
@@ -38,6 +40,10 @@ class Lineage:
     def record_death(self, fingerprint: str) -> None:
         self.data["individuals"][fingerprint]["died_at"] = time.time()
         self._save()
+
+    def passed_exams(self, fingerprint: str) -> int:
+        exams = self.data["individuals"].get(fingerprint, {}).get("exams", [])
+        return sum(1 for e in exams if e["passed"])
 
     def fitness(self, fingerprint: str) -> float:
         """Selection signal: mean exam score."""

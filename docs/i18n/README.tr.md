@@ -12,7 +12,7 @@ Ember bir deney: Küçük bir dil modeli bir kez eğitilip bırakılmasa da *ya�
 
 Her şey yerelde, Docker içinde, mütevazı donanımda çalışır (4 GB GPU, Intel CPU ya da Apple M serisi dizüstü). Ana makineye hiçbir şey dokunmaz.
 
-> Durum: **v0.1, çalışan bir iskelet.** Yaşam döngüsü, beden, bellek, sandbox, DNA, soy ağacı ve bulutsu yüz bugün çalışıyor. Bir sonraki adım dil modelini döngüye bağlamak.
+> Durum: **v0.2.** Ember artık 3B bir uzay arayüzünde yaşıyor: onunla konuşabilir, ona isim verebilir, sözünü kesebilir; düşünürken, öğrenirken, uyurken ve budama yaparken izleyebilirsin. Yazdıkların not olarak saklanmaz, ağırlıklarına işlenir.
 
 ## Bir dakikada fikir
 
@@ -60,6 +60,18 @@ ember/
 
 Uyanıkken bir kalp atışı: mevcut aşamadan bir görev seç, sonucunu **tahmin et**, sandbox'ta **çalıştır**, **sürprizi** ölç, anıyı **yaz**, biraz **öğren**. Uykudayken bir kalp atışı: önemli anıları LoRA adaptörüne **işle**, gerisini **buda**.
 
+## Uzay arayüzü
+
+`docker compose up --build`, sonra <http://localhost:3000> adresini aç.
+
+- Ember yıldızların ortasında süzülür: DNA'sından çizilen bulutsu yüzü, genomuna ve ruh haline göre renklenen bir parçacık bulutunun içinde. Kalp atışıyla nabız gibi atar.
+- Bulut ne yaptığını gösterir: **düşünürken** hızlı girdap, **öğrenirken** içe akan parçacıklar, **pekiştirirken** yavaş rüya dalgaları, **budama** yaparken uzaklaşıp sönen parçacıklar, **uyurken** loş ve yavaş nefes, **kendi kendine çalışırken** küçük kıvılcımlar.
+- Etrafındaki halka uyku baskısıdır (S süreci). Üstündeki turuncu ve yeşil noktalar uyku ve uyanma eşikleridir, iç saat onları oynatır. Etrafında dönen küçük güneş/ay iç saattir (C süreci), her Ember gününde bir tur atar.
+- Zaman duvar saatine bağlıdır, yani her bilgisayarda aynı hızda yaşlanır. 33 yaşına kadar yavaş akar, sonra gittikçe hızlanır; gökyüzü de hızlanır. Zaman hızlandıkça Ember strese girer ve üzülür.
+- Sağda tek bir yazı kutusu var. Sohbet ekranı ve geçmiş yok: her yazı tek başına bağlamdır, Ember'in bildiği her şey ağırlıklarında olmak zorunda. **Durdur** cevabı keser, yeni bir yazı da keser. **Uyut** onu yatırır.
+
+**Nasıl öğrenir.** Sorular bir şey öğretmez. Bir cümle birkaç eğitim çiftine dönüşür. Ona isim verirsen ("Senin adın artık Nova.") durur, ismi bir LoRA ile öğrenir, ana ağırlıklara birleştirir, modeli kaydeder ve devam eder. Sonra "Adın ne?" diye sorduğunda cevap ağırlıklardan gelir. Geri kalan her şey bir sonraki uykuda, eski derslerin tekrarıyla birlikte öğrenilir. Üç geceden sonra dersin metni budanır, geriye yalnızca ağırlıklardaki değişiklik kalır. Büyüyen model veri biriminde saklanır ve yeniden açılışta yüklenir.
+
 ## Hızlı başlangıç
 
 ### Docker
@@ -68,7 +80,8 @@ Uyanıkken bir kalp atışı: mevcut aşamadan bir görev seç, sonucunu **tahmi
 
 
 ```bash
-docker compose up --build
+docker compose up --build            # Ember + uzay arayüzü: http://localhost:3000
+docker compose --profile headless up ember-headless   # sadece yaşam döngüsü
 docker compose run --rm ember face -o /data/face.png
 xhost +local: && docker compose --profile gui up --build ember-gui
 ```

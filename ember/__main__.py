@@ -1,5 +1,6 @@
 """Command line entry point.
 
+    python -m ember serve          # web API for the space interface (port 8000)
     python -m ember gui            # desktop window with the nebula face
     python -m ember run --beats 20 # headless life loop
     python -m ember face -o me.png # draw a face for a newborn (or --dna file)
@@ -35,6 +36,10 @@ def main(argv: list[str] | None = None) -> int:
     g = sub.add_parser("gui", help="open the desktop window")
     g.add_argument("--dna", help="DNA JSON file; default: a newborn")
 
+    sv = sub.add_parser("serve", help="serve the web API for the space interface")
+    sv.add_argument("--host", default=None)
+    sv.add_argument("--port", type=int, default=None)
+
     args = p.parse_args(argv)
     cfg = Config()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -47,6 +52,11 @@ def main(argv: list[str] | None = None) -> int:
         dna = DNA.load(args.dna) if args.dna else DNA.birth(cfg.mode)
         save_face(dna, args.out, args.size, args.age)
         print(f"{dna.fingerprint} -> {args.out}")
+    elif args.cmd == "serve":
+        from .server import serve
+        cfg.host = args.host or cfg.host
+        cfg.port = args.port or cfg.port
+        serve(cfg)
     elif args.cmd == "gui":
         from .gui import run_gui
         run_gui(cfg, args.dna)

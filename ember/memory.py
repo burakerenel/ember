@@ -51,7 +51,7 @@ class Memory:
 
 class MemoryStore:
     def __init__(self, path: Path):
-        self.db = sqlite3.connect(str(path))
+        self.db = sqlite3.connect(str(path), check_same_thread=False)  # web server threads share it
         self.db.execute(
             """CREATE TABLE IF NOT EXISTS memories(
                 id INTEGER PRIMARY KEY,
@@ -61,7 +61,49 @@ class MemoryStore:
                 created_at REAL, recalled INTEGER DEFAULT 0,
                 consolidated INTEGER DEFAULT 0, meta TEXT)"""
         )
+        # Language lessons: training material only, never shown to the model as text.
+        self.db.execute(
+            """CREATE TABLE IF NOT EXISTS lessons(
+                id INTEGER PRIMARY KEY, kind TEXT, prompt TEXT, answer TEXT,
+                importance REAL, created_at REAL, trained INTEGER DEFAULT 0)"""
+        )
         self.db.commit()
+
+    # --- lessons ---------------------------------------------------------------
+    def add_lessons(self, lessons) -> list[int]:
+        """Store lessons (objects with kind/prompt/answer/importance). A new identity replaces the old."""
+        lessons = list(lessons)
+        if any(l.kind == "identity" for l in lessons):
+            self.db.execute("DELETE FROM lessons WHERE kind='identity'")
+        ids = []
+        for l in lessons:
+            cur = self.db.execute(
+                "INSERT INTO lessons(kind, prompt, answer, importance, created_at) VALUES(?,?,?,?,?)",
+                (l.kind, l.prompt, l.answer, l.importance, time.time()))
+            ids.append(cur.lastrowid)
+        self.db.commit()
+        return ids
+
+    def lessons(self, untrained_only: bool = False, ids: list[int] | None = None) -> list[dict]:
+        q = "SELECT id, kind, prompt, answer, importance, trained FROM lessons"
+        args: list = []
+        if ids is not None:
+            q += f" WHERE id IN ({','.join('?' * len(ids))})" if ids else " WHERE 0"
+            args = list(ids)
+        elif untrained_only:
+            q += " WHERE trained=0"
+        rows = self.db.execute(q + " ORDER BY importance DESC, id", args).fetchall()
+        return [dict(zip(("id", "kind", "prompt", "answer", "importance", "trained"), r)) for r in rows]
+
+    def mark_trained(self, ids: list[int]) -> None:
+        self.db.executemany("UPDATE lessons SET trained = trained + 1 WHERE id=?", [(i,) for i in ids])
+        self.db.commit()
+
+    def prune_lessons(self, after_nights: int = 3) -> int:
+        """Forget the text of lessons that are already in the weights. Identity stays for rehearsal."""
+        cur = self.db.execute("DELETE FROM lessons WHERE kind!='identity' AND trained>=?", (after_nights,))
+        self.db.commit()
+        return cur.rowcount
 
     def write(self, kind: str, content: str, outcome: float = 0.0, surprise: float = 0.0,
               relevance: float = 0.0, meta: dict | None = None) -> float:

@@ -1,24 +1,64 @@
+# docker compose up --build    then open http://localhost:3000
 services:
+  # The living individual: life loop, two-process sleep, language mind, web API.
   ember:
-    build: .
+    build:
+      context: .
+      args:
+        WITH_LLM: "1"            # install transformers + peft so Ember can talk and learn
     image: ember:latest
-    command: ["run"]
+    command: ["serve"]
     volumes:
-      - ember-data:/data
+      - ember-data:/data         # DNA, grown weights, memories, model cache: survives restarts
     environment:
       EMBER_MODE: dev            # "life" discards the DNA seed: unrepeatable individuals
-      EMBER_SECONDS_PER_YEAR: 60 # one year of life per minute
+      EMBER_SECONDS_PER_DAY: 60  # one Ember day per real minute until 33, faster after
+      EMBER_PRIME_AGE: 33
+      EMBER_TIME_ACCEL: 0.1      # at 43 time runs x2, at 53 x3 ... up to EMBER_MAX_TIME_SPEED
+      EMBER_MAX_TIME_SPEED: 10
+      EMBER_BASE_MODEL: HuggingFaceTB/SmolLM2-135M
+    ports:
+      - "127.0.0.1:8000:8000"    # API, local only
     # Keep the sandbox contained: no host mounts, limited resources.
-    read_only: false
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 4g
     cpus: 2
+    restart: unless-stopped
+
+  # The space interface (Next.js + Three.js). Talks to the API above.
+  web:
+    build: ./web
+    image: ember-web:latest
+    environment:
+      EMBER_API_URL: http://ember:8000
+    ports:
+      - "127.0.0.1:3000:3000"    # open http://localhost:3000
+    depends_on:
+      - ember
+    restart: unless-stopped
+
+  # Headless life loop only, no API (the v0.1 behaviour).
+  ember-headless:
+    profiles: ["headless"]
+    build:
+      context: .
+      args:
+        WITH_LLM: "1"
+    image: ember:latest
+    command: ["run"]
+    volumes:
+      - ember-data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   # Desktop window on Linux (X11). Run `xhost +local:` on the host first.
   ember-gui:
     profiles: ["gui"]
-    build: .
+    build:
+      context: .
+      args:
+        WITH_LLM: "1"
     image: ember:latest
     command: ["gui"]
     environment:

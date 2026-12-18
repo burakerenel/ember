@@ -1,12 +1,24 @@
-"""Body: heartbeat, fatigue and sleep/wake homeostasis.
+"""Body: heartbeat and the two-process model of sleep.
 
-Fatigue is not a timer. It is derived from what the host machine reports:
-CPU load, memory pressure and, where available, temperature. Work and stress
-raise it, sleep lowers it. The heartbeat is the clock signal for the life loop:
-it speeds up under stress and slows down during sleep.
+Sleep comes from two processes laid on top of each other (Borbely's model):
+
+Process S  sleep pressure, the "adenosine" counter (``fatigue``). It rises while
+           awake, faster with effort: practising, being taught, thinking, and
+           a strained host machine (CPU load, memory, heat). It drains while
+           asleep. How much headroom is left before S reaches the sleep
+           threshold is Ember's learning budget for the day.
+Process C  the inner clock, a circadian wave that turns by itself once per
+           Ember day. It raises both thresholds in the afternoon (hard to fall
+           asleep) and lowers them before dawn (hard to stay awake).
+
+Ember falls asleep when S climbs above the upper threshold and wakes when S has
+drained below the lower one. Rates are per Ember day, so the rhythm follows the
+life clock, not the speed of the CPU. The heartbeat speeds up under stress and
+slows down in sleep.
 """
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass, field
 
@@ -38,13 +50,32 @@ def read_vitals() -> dict:
 @dataclass
 class Body:
     base_bpm: float = 60.0
-    sleep_threshold: float = 0.8
-    wake_threshold: float = 0.2
-    resilience: float = 0.5          # from temperament: how fast fatigue builds
-    fatigue: float = 0.0             # 0 = fresh, 1 = exhausted
-    stress: float = 0.0              # 0..1, raised by failures and surprise
+    sleep_threshold: float = 0.72    # mean upper threshold H+
+    wake_threshold: float = 0.22     # mean lower threshold H-
+    resilience: float = 0.5          # from temperament: how fast pressure builds
+    fatigue: float = 0.0             # Process S, 0 = fresh, 1 = exhausted
+    stress: float = 0.0              # 0..1, raised by failures, surprise, time pressure
     asleep: bool = False
+    circadian: float = 0.0           # Process C, -1 (pre-dawn) .. 1 (afternoon)
+    circadian_amp: float = 0.12
+    tau_rise: float = 0.6            # Ember days for S to rise most of the way while awake
+    tau_fall: float = 0.3            # Ember days for S to drain most of the way while asleep
     last_vitals: dict = field(default_factory=dict)
+
+    @property
+    def sleep_pressure(self) -> float:
+        return self.fatigue
+
+    def thresholds(self, circadian: float | None = None) -> tuple[float, float]:
+        c = self.circadian if circadian is None else circadian
+        return (self.sleep_threshold + self.circadian_amp * c,
+                self.wake_threshold + self.circadian_amp * c)
+
+    @property
+    def capacity(self) -> float:
+        """Learning budget left before sleep is due (1 = fresh morning, 0 = must sleep)."""
+        hi, lo = self.thresholds()
+        return max(0.0, min(1.0, (hi - self.fatigue) / max(1e-6, hi - lo)))
 
     @property
     def bpm(self) -> float:
@@ -56,25 +87,40 @@ class Body:
     def beat_interval(self) -> float:
         return 60.0 / self.bpm
 
-    def tick(self, dt: float, workload: float = 0.0, vitals: dict | None = None) -> str | None:
-        """Advance the body by ``dt`` seconds. Returns "sleep"/"wake" on a transition."""
+    def add_pressure(self, amount: float) -> None:
+        """Effort outside the heartbeat (being taught, thinking) adds adenosine directly."""
+        self.fatigue = min(1.0, self.fatigue + max(0.0, amount))
+
+    def tick(self, dt: float, workload: float = 0.0, vitals: dict | None = None,
+             dt_days: float | None = None, circadian: float | None = None,
+             hold_sleep: bool = False) -> str | None:
+        """Advance the body. Returns "sleep"/"wake" on a transition.
+
+        ``dt`` is real seconds; ``dt_days`` is how many Ember days that was (by
+        default one day per real minute). ``hold_sleep`` keeps Ember asleep while
+        sleep work (consolidation, pruning) is unfinished.
+        """
         vitals = vitals if vitals is not None else read_vitals()
         self.last_vitals = vitals
+        if circadian is not None:
+            self.circadian = max(-1.0, min(1.0, circadian))
+        days = dt / 60.0 if dt_days is None else dt_days
         host = [v for v in vitals.values() if v is not None]
         host_strain = sum(host) / len(host) if host else 0.0
 
-        rate = 0.02 * (1.5 - self.resilience)  # per second, before strain
         if self.asleep:
-            self.fatigue = max(0.0, self.fatigue - 0.08 * dt)
-            self.stress = max(0.0, self.stress - 0.1 * dt)
+            self.fatigue *= math.exp(-days / self.tau_fall)
+            self.stress *= math.exp(-days / 0.1)
         else:
-            self.fatigue = min(1.0, self.fatigue + rate * dt * (1 + workload + host_strain))
-            self.stress = max(0.0, self.stress - 0.02 * dt)
+            effort = (1.5 - self.resilience) * (1.0 + workload + 0.5 * host_strain)
+            self.fatigue += (1.0 - self.fatigue) * (1.0 - math.exp(-days * effort / self.tau_rise))
+            self.stress *= math.exp(-days / 0.25)
 
-        if not self.asleep and self.fatigue >= self.sleep_threshold:
+        hi, lo = self.thresholds()
+        if not self.asleep and self.fatigue >= hi:
             self.asleep = True
             return "sleep"
-        if self.asleep and self.fatigue <= self.wake_threshold:
+        if self.asleep and self.fatigue <= lo and not hold_sleep:
             self.asleep = False
             return "wake"
         return None
@@ -85,3 +131,8 @@ class Body:
             self.stress = min(1.0, self.stress + 0.2 * -outcome)
         else:
             self.stress = max(0.0, self.stress - 0.1 * outcome)
+
+
+def circadian_at(day_phase: float, peak: float = 16 / 24) -> float:
+    """Process C: alertness wave for a position in the Ember day (peak mid-afternoon)."""
+    return math.cos(2 * math.pi * (day_phase - peak))
