@@ -13,9 +13,10 @@ Each night, before the day's short-term traces are trained in:
 1. **Measure.** Every MLP neuron's activity is read (a forward hook on the
    layer's down projection) over the night's replay and the day's traces.
    *Quiet* neurons fire far below the layer's average (``quiet_level``).
-   *Crowding* = the share of neurons that are not quiet, times how much more
-   surprising the day was than the replay (the model's loss on the traces over
-   its loss on its own replay). A full brain meeting new things is crowded.
+   *Crowding* = the share of neurons that are not quiet, times how surprising the
+   day was against how surprising new things usually are to it (2·new/(new+usual),
+   so it stays bounded; with no yardstick yet it counts as 1). A full brain
+   meeting new things is crowded. It is measured once a night, even if woken.
 2. **Prune.** Neurons that stayed quiet are cut: their weights are zeroed and
    they are marked pruned (at most ``prune_share`` of a layer a night).
 3. **Grow.** If crowding is above ``growth_threshold``: pruned slots are reborn
