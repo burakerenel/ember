@@ -12,7 +12,8 @@ from ember.sandbox import Sandbox
 
 def make_cfg(tmp_path, **kw):
     return Config(home=tmp_path / "home", sandbox_dir=tmp_path / "sandbox",
-                  seconds_per_year=kw.get("spy", 60.0), allow_exec=kw.get("exec", False))
+                  seconds_per_year=kw.get("spy", 60.0), allow_exec=kw.get("exec", False),
+                  tutor_model="none")
 
 
 def test_dna_is_unique_and_deterministic_face():
@@ -66,7 +67,7 @@ def test_life_loop_ticks(tmp_path):
     for _ in range(10):
         life.beat(dt=1.0, vitals=vit)
     time.sleep(0.25)
-    snap = life.beat(dt=1.0, vitals=vit)          # crosses a birthday -> exam
+    snap = life.beat(dt=1.0, vitals=vit)          # crosses a birthday
     assert snap["memories"] > 0
     assert any(e["kind"] == "birthday" for e in life.events)
     assert (tmp_path / "home" / "lineage.json").exists()

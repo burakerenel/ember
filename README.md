@@ -6,23 +6,25 @@
 
 ![Five Ember individuals: each DNA draws a different nebula face. The last one is a newborn, still blurry.](docs/faces.png)
 
-Ember is an experiment: what if a small language model did not just get trained once, but *lived*? It is born with a unique DNA, grows up year by year, sleeps, remembers what mattered, forgets what didn't, passes exams to move on, and leaves an instinct to the next generation when it dies.
+Ember is an experiment: what if a small language model did not just get trained once, but *lived*? It is born with a unique DNA, grows up year by year, sleeps, remembers what mattered, forgets what didn't, learns a little more every day, and leaves an instinct to the next generation when it dies.
 
 Everything runs locally, inside Docker, on modest hardware (a 4 GB GPU, an Intel CPU or an Apple M-series laptop). Nothing touches the host.
 
-> Status: **v0.2.** Ember now lives in a 3D space interface: you can talk to it, name it, interrupt it, and watch it think, learn, sleep and prune. What you write is trained into its weights, never kept as notes.
+> Status: **v0.3.** Ember lives in a 3D space interface: you can talk to it, name it, interrupt it, and watch it think, learn, sleep and prune. Its language brain is born from zero, a small parent model reads what you write and turns it into lessons, and a birth shortcut grows a new Ember with the identity you give it to an age you pick. What you write is trained into its weights, never kept as notes.
 
 ## The idea in one minute
 
 | Concept | How Ember does it |
 |---|---|
-| **A fixed brain** | A small base model that never grows. Default: [SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M), so Ember is "born dumb" and has to learn. Swap in any model (e.g. ~2B) with one env var. |
-| **Age** | Follows the wall clock, so every machine ages the same no matter how fast its CPU is (default: 1 day = 60 s). Time runs slowly until 33, then faster and faster, the way it feels for people. Each age has a curriculum stage. |
-| **Exams** | On every birthday the stage exam runs. Pass it and the next stage unlocks; fail it and repeat the year. |
+| **A newborn brain** | A tiny language model (about 4M parameters) with random weights and its own tokenizer: it knows nothing at birth and learns everything from its lessons and a simple Turkish/English corpus. A pretrained model such as [SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M) can be used instead with one env var. |
+| **A parent** | A small instruct model (default [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct), which handles Turkish far better than SmolLM2) reads every message, understands any fact in it (its name, its father's name, where it was born...) and turns it into lessons. There are no hand-written rules or keyword lists. |
+| **Age** | Follows the wall clock, so every machine ages the same no matter how fast its CPU is (default: 1 day = 60 s). Time runs slowly until 33, then faster and faster, the way it feels for people. Each age has a curriculum stage, and nothing ever holds an age back. |
+| **Curriculum** | Age-appropriate lessons that grow with age: counting, then addition, times tables, fractions and percentages, equations; everyday life, basic biology, science, geography and history, in Turkish and English. Lessons that are still pending are only training material; failing one never repeats a year. |
+| **Thinking** | Lessons carry a short line of reasoning (`Düşünce: ... Cevap: ...`), so Ember learns to write a thought before it answers. The interface shows the thought first, then the answer. |
 | **Heartbeat** | The clock signal of the loop. Faster under stress, slower asleep. |
 | **Sleep pressure** | Process S of the two-process sleep model: an "adenosine" counter that rises with effort (practising, being taught, thinking, a strained host) and drains in sleep. The headroom left is the day's learning budget. |
 | **Inner clock** | Process C: a circadian wave that turns once per Ember day and moves the sleep and wake thresholds. |
-| **Sleep** | When S crosses the upper threshold it sleeps: consolidate, prune, rest. It wakes when S drains below the lower one. |
+| **Sleep** | When S crosses the upper threshold it sleeps: consolidate, prune, rest. It wakes when S drains below the lower one. During the inner clock's day (about 10:30 to 21:30) it stays awake unless it is exhausted, so it sleeps at night, like a person: after a hard day it goes to bed earlier, after an easy one later, and some mornings it wakes earlier than others. |
 | **Mood** | Stress, sadness, joy and loneliness from its body, from being talked to, and from time speeding up as it ages. |
 | **Memory** | Written instantly to an external store while awake. Importance = surprise (prediction error) + outcome (exit codes) + repetition + goal relevance. |
 | **Dreams** | During sleep, important memories are consolidated into a small LoRA adapter; rarely used, unimportant ones are pruned. |
@@ -32,7 +34,7 @@ Everything runs locally, inside Docker, on modest hardware (a 4 GB GPU, an Intel
 | **Two modes** | `dev` records the seed so a life can be replayed. `life` discards it, so every individual is unrepeatable. |
 | **Inheritance** | A dead individual passes on its LoRA as an *instinct*, never its memories. |
 | **Marriage** | Two individuals (even on two machines, P2P) can merge their LoRA weights, with seed-based mutation. |
-| **Lineage** | A family-tree file: birth time, parents, generation, exam results. Exams are the selection signal. |
+| **Lineage** | A family-tree file: birth time, parents, generation. |
 | **Infant senses** | Young individuals see blurry, pale images. Vision sharpens with age (you can see it on the face). |
 | **Curiosity** | It can ask itself questions, driven by its temperament. |
 
@@ -48,16 +50,20 @@ ember/
   body.py        heartbeat, fatigue from host vitals, sleep/wake homeostasis
   memory.py      SQLite memory store, importance scoring, recall, pruning
   sandbox.py     command runner with exit-code + verification feedback
-  curriculum.py  stages per age and the exam that gates each one
+  curriculum.py  stages per age (practice material, nothing gates)
+  knowledge.py   age-appropriate lessons with a line of reasoning; identity lessons
+  corpus.py      simple Turkish/English sentences and dialogs for the newborn brain
+  newborn.py     builds a brain from zero: its own tokenizer and a tiny Llama
+  tutor.py       the parent model: reads a message, returns the facts as lessons
   brain.py       PyTorch outcome predictor with a LoRA head, sleep consolidation,
                  instinct save/load, marriage merge, base LM loader (SmolLM2-135M)
   lineage.py     family tree JSON
-  life.py        the loop: act while awake, dream while asleep, exams on birthdays
+  life.py        the loop: act while awake, dream while asleep
   clock.py       wall-clock age, slow until 33 and faster after (closed form)
   mood.py        stress, sadness, joy, loneliness -> a mood label
-  teach.py       turns what you write into training pairs; finds its new name
-  mind.py        the language model: streamed answers, LoRA -> merge -> save
-  server.py      FastAPI: prompt (streamed), interrupt, state, face, sleep
+  teach.py       hands what you write to the parent; without one, a plain lesson
+  mind.py        the language model: streamed answers; full training (newborn) or LoRA -> merge -> save
+  server.py      FastAPI: prompt (streamed thought + answer), interrupt, state, face, sleep, birth
   nebula.py      the DNA nebula face (numpy + Pillow, works headless)
   gui.py         Tkinter window: face, vitals, temperament, live log
 web/             Next.js + Three.js space interface
@@ -75,7 +81,11 @@ One heartbeat while awake: pick a task from the current stage, **predict** its o
 - After 33, time speeds up and the sky turns faster.
 - On the right is a single prompt box. There is no conversation view and no history: each prompt is the whole context, so whatever Ember knows has to be in its weights. **Durdur** interrupts an answer; a new prompt does too. **Uyut** puts it to bed.
 
-**How it learns.** Questions teach nothing. A statement becomes a few training pairs. If you give it a name ("Senin adın artık Nova." / "Your name is Nova."), it stops, trains a LoRA on the name, merges it into the base weights, saves the model and carries on; ask "Adın ne?" afterwards and the answer comes from the weights. Everything else waits for the next sleep, where it is trained in together with a rehearsal of older lessons. After three nights the text of a lesson is pruned and only the change in the weights remains. The grown model is saved in the data volume (`/data/brain_<id>/`) and loaded again on restart.
+**How it learns.** Questions teach nothing by themselves. After every answer the parent model reads what you wrote. Any fact in it becomes question and answer pairs ("Babanın adı Hamza." becomes "Babanın adı ne?" → "Babamın adı Hamza."). Those are trained into the weights at once: Ember stops talking, trains, saves the model and carries on, and the answer comes from the weights afterwards. Plain remarks wait for the next sleep, where they are trained in together with a rehearsal of older lessons, and after three nights the text of a lesson is pruned so that only the change in the weights remains. Facts about who it is stay as lessons and are rehearsed. While awake and idle, Ember also practises a little on its curriculum and corpus. The grown model is saved in the data volume (`/data/brain_<id>/`) and loaded again on restart.
+
+**The birth shortcut.** The button on the right ("Doğum") opens a form: name, gender, birthplace, father's and mother's names, anything else it should know, and the age (1 to 18). Press Next and a new Ember is born and trained up to that age in a few minutes, on that age's curriculum, with its identity mixed in a modest share of the lessons rather than repeated thousands of times. The scene shows the progress. Afterwards you can ask "Adın ne?", "Babanın adı ne?", "Nerede doğdun?" and the answers come from the weights.
+
+**What to expect.** A newborn brain trained for a few minutes learns by rote. It reliably answers what it was taught (its name, its parents, its birthplace), but its sentences beyond that are shaky, its thoughts are often only fragments, and math it hasn't seen is often wrong. It gets better with longer runs: on a GPU a run of an hour or more gives far better language than on a CPU, where a few minutes is a demo. A pretrained base model (`EMBER_BASE_MODEL=HuggingFaceTB/SmolLM2-135M`) talks much better from the start but is not born from zero.
 
 ## Quick start
 
@@ -87,7 +97,7 @@ docker compose --profile headless up ember-headless   # life loop only, logs eve
 docker compose run --rm ember face -o /data/face.png   # draw a face
 ```
 
-The first start downloads the base model (about 270 MB) into the data volume.
+The first start downloads the parent model (about 1 GB) into the data volume; the newborn brain is built locally. On a CPU the parent takes a few seconds per message; a GPU makes it, and the birth shortcut, much faster.
 
 GUI on Linux (X11):
 
@@ -122,8 +132,13 @@ Outside Docker the sandbox stays in **dry-run** mode unless you set `EMBER_ALLOW
 | `EMBER_PRIME_AGE` | `33` | age after which time speeds up |
 | `EMBER_TIME_ACCEL` | `0.1` | speed = 1 + accel x (age - prime age): x2 at 43, x3 at 53 |
 | `EMBER_MAX_TIME_SPEED` | `10` | cap on how fast time can run |
-| `EMBER_LEARN_EPOCHS` / `EMBER_LEARN_LR` | `6` / `1e-3` | LoRA training per sleep (a new name gets twice the epochs) |
-| `EMBER_BASE_MODEL` | `HuggingFaceTB/SmolLM2-135M` | any Hugging Face causal LM |
+| `EMBER_LEARN_EPOCHS` / `EMBER_LEARN_LR` | `6` / `1e-3` | training per lesson batch |
+| `EMBER_BASE_MODEL` | `newborn` | `newborn` builds a brain from zero; or any Hugging Face causal LM, e.g. `HuggingFaceTB/SmolLM2-135M` |
+| `EMBER_BRAIN_SIZE` | `tiny` | size of the newborn brain: `tiny` (~4M), `small`, `medium` |
+| `EMBER_TUTOR_MODEL` | `Qwen/Qwen2.5-0.5B-Instruct` | the parent model that reads your messages (e.g. `HuggingFaceTB/SmolLM2-360M-Instruct`); `none` turns it off |
+| `EMBER_CORPUS` | empty | a folder of `.txt` files added to the newborn's reading |
+| `EMBER_KNOWLEDGE` | empty | a folder of `.jsonl` lessons, one per line: `{"age": 7, "q": "...", "a": "...", "think": "..."}` (`think` optional) |
+| `EMBER_IDLE_LEARNING` | `1` | practise on the curriculum while awake and idle |
 | `EMBER_HOME` | `./ember_home` | DNA, memory, lineage, logs |
 | `EMBER_ALLOW_EXEC` | `0` (`1` in Docker) | really execute sandbox commands |
 
@@ -143,7 +158,9 @@ Outside Docker the sandbox stays in **dry-run** mode unless you set `EMBER_ALLOW
 - [ ] P2P marriage between machines
 - [ ] Curiosity: self-generated questions
 - [ ] Infant senses for real inputs (vision, text noise)
-- [ ] More curriculum stages and harder exams
+- [x] Brain born from zero, parent model that turns messages into lessons
+- [x] Birth shortcut with identity, age-appropriate curriculum, visible thinking
+- [ ] Longer, richer curriculum and corpora
 
 ## Contributing
 

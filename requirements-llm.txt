@@ -1,4 +1,4 @@
-# Optional: load the base language model (default HuggingFaceTB/SmolLM2-135M)
+# Optional: the language side (newborn brain, tutor model, or a pretrained base model)
 transformers>=4.56
 peft>=0.12
 accelerate>=0.33

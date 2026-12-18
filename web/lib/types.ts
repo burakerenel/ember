@@ -7,7 +7,28 @@ export type Status =
   | "learning"
   | "consolidating"
   | "pruning"
-  | "sleeping";
+  | "sleeping"
+  | "understanding"
+  | "digesting"
+  | "growing";
+
+export interface Birth {
+  target_age: number;
+  progress: number;
+  seconds: number;
+  phase: string;
+  loss: number | null;
+  started_at: number;
+}
+
+export interface Identity {
+  name?: string;
+  gender?: string;
+  birthplace?: string;
+  father?: string;
+  mother?: string;
+  target_age?: number;
+}
 
 export interface EmberState {
   fingerprint: string;
@@ -37,6 +58,9 @@ export interface EmberState {
   memories: number;
   mood: { key: MoodKey; label: string; valence: number; arousal: number; sadness: number };
   last_answer: string;
+  last_thought: string;
+  birth: Birth | null;
+  identity: Identity | null;
   genome_hues: number[];
   mind: { available: boolean; error: string | null };
   seconds_per_day: number;

@@ -9,6 +9,14 @@
 
 Weights live in ``<home>/brain_<fingerprint>/``; on restart Ember loads its own
 grown weights instead of the base model.
+
+Two kinds of brain:
+
+* ``newborn`` (default): a tiny model born from scratch (``newborn.py``). It is
+  small enough to train every weight directly, so ``learn`` and ``fit`` update
+  the whole model, no adapter needed.
+* any Hugging Face causal LM (e.g. ``HuggingFaceTB/SmolLM2-135M``): Ember
+  starts "older", already speaking. Learning goes through LoRA + merge.
 """
 from __future__ import annotations
 
@@ -25,8 +33,9 @@ log = logging.getLogger("ember.mind")
 
 
 class Mind:
-    def __init__(self, base_model: str, weights_dir: Path, seed: int = 0):
+    def __init__(self, base_model: str, weights_dir: Path, seed: int = 0, size: str = "tiny"):
         self.base_model = base_model
+        self.size = size
         self.weights_dir = Path(weights_dir)
         self.seed = seed
         self.lock = threading.RLock()      # one thing at a time: think or learn
@@ -44,6 +53,11 @@ class Mind:
     def source(self) -> str:
         return str(self.weights_dir) if (self.weights_dir / "config.json").exists() else self.base_model
 
+    @property
+    def full_train(self) -> bool:
+        """Small brains train every weight; big pretrained ones go through LoRA."""
+        return self.model is not None and sum(p.numel() for p in self.model.parameters()) < 60_000_000
+
     def load(self) -> None:
         try:
             import torch
@@ -52,6 +66,9 @@ class Mind:
             self.error = f"transformers is not installed ({e})"
             return
         try:
+            if self.base_model == "newborn" and not (self.weights_dir / "config.json").exists():
+                from .newborn import build_newborn
+                build_newborn(self.weights_dir, self.seed, self.size)   # born: random weights, no words
             src = self.source
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
             self.tok = AutoTokenizer.from_pretrained(src)
@@ -122,6 +139,11 @@ class Mind:
         """Pause, train a LoRA on ``pairs``, merge it into the weights, save. Returns the last loss."""
         if not self.available or not pairs:
             return None
+        if self.full_train:
+            rng = random.Random(self.seed + len(pairs))
+            pairs = list(pairs)
+            return self.fit(lambda: rng.choice(pairs), steps=max(1, epochs * len(pairs) // 4 + 1),
+                            lr=lr, progress=progress)
         import torch
         from peft import LoraConfig, get_peft_model  # type: ignore
 
@@ -154,6 +176,60 @@ class Mind:
             self.model.eval()
             self.save()
             return loss_val
+
+    def fit(self, sample: Callable[[], tuple[str, str]], steps: int, lr: float = 1e-3,
+            progress: Callable[[float, float], None] | None = None, stop: threading.Event | None = None,
+            batch: int = 8, seconds: float | None = None, save: bool = True) -> float | None:
+        """Train every weight on pairs drawn from ``sample`` (a prompt of "" is plain text).
+
+        Runs ``steps`` steps, or until ``seconds`` have passed if given. Used for the
+        newborn brain: hearing language, learning facts, the fast-grow run.
+        """
+        if not self.available:
+            return None
+        import time
+
+        import torch
+        loss_val = None
+        with self.lock:
+            self.model.train()
+            if getattr(self, "_opt", None) is None or self._opt_lr != lr:
+                self._opt = torch.optim.AdamW(self.model.parameters(), lr=lr, weight_decay=0.01)
+                self._opt_lr = lr
+            opt = self._opt
+            t0, step = time.time(), 0
+            while True:
+                if stop is not None and stop.is_set():
+                    break
+                if seconds is None and step >= steps:
+                    break
+                if seconds is not None and time.time() - t0 >= seconds:
+                    break
+                encoded = [e for e in (self._encode(*sample()) for _ in range(batch)) if e is not None]
+                if not encoded:
+                    continue
+                width = max(e[0].shape[1] for e in encoded)
+                pad = self.tok.pad_token_id
+                ids = torch.full((len(encoded), width), pad, dtype=torch.long, device=self.device)
+                labels = torch.full((len(encoded), width), -100, dtype=torch.long, device=self.device)
+                mask = torch.zeros((len(encoded), width), dtype=torch.long, device=self.device)
+                for i, (x, y) in enumerate(encoded):
+                    n = x.shape[1]
+                    ids[i, :n], labels[i, :n], mask[i, :n] = x[0], y[0], 1
+                out = self.model(input_ids=ids, attention_mask=mask, labels=labels)
+                out.loss.backward()
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
+                opt.step()
+                opt.zero_grad()
+                step += 1
+                loss_val = float(out.loss.detach())
+                if progress:
+                    frac = (time.time() - t0) / seconds if seconds else step / max(1, steps)
+                    progress(min(1.0, frac), loss_val)
+            self.model.eval()
+            if save and step:
+                self.save()
+        return loss_val
 
     def _encode(self, prompt: str, answer: str):
         import torch

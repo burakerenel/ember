@@ -1,8 +1,9 @@
-"""Curriculum: what an individual practises at each age, and the exam that gates it.
+"""Curriculum: what an individual practises at each age.
 
-Each stage lists tasks (a command plus verification commands). To move to the
-next age an individual must pass the stage's exam: run every exam task and
-reach the pass rate. A failed exam keeps it at the same stage for another year.
+Each stage lists tasks (a command plus verification commands) that Ember
+practises on its own while awake. The stage follows the age: nothing gates it
+and a year is never repeated. ``exam`` lists are kept as harder practice
+material for the future.
 """
 from __future__ import annotations
 

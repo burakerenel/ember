@@ -35,10 +35,12 @@ class Config:
     base_bpm: float = 60.0
 
     # Two-process sleep: mean thresholds for sleep pressure (Process S); the
-    # circadian wave (Process C) moves both up and down by circadian_amp.
-    sleep_threshold: float = 0.72
-    wake_threshold: float = 0.22
-    circadian_amp: float = 0.12
+    # circadian wave (Process C) moves both up and down by circadian_amp. With
+    # these values bedtime floats around 22:00-01:00 and waking around 06:30-08:00
+    # on Ember's inner clock, earlier after a hard day and later after a lazy one.
+    sleep_threshold: float = 0.60
+    wake_threshold: float = 0.17
+    circadian_amp: float = 0.13
 
     # Sandbox command runner.
     sandbox_dir: Path = Path(os.environ.get("EMBER_SANDBOX", "./ember_home/sandbox"))
@@ -50,9 +52,23 @@ class Config:
     # rarely recalled are forgotten.
     prune_below: float = 0.15
 
-    # Base language model. Default: SmolLM2-135M, small enough to be "born dumb"
-    # and grow. Swap for any Hugging Face causal LM (e.g. a ~2B model) via env var.
-    base_model: str = os.environ.get("EMBER_BASE_MODEL", "HuggingFaceTB/SmolLM2-135M")
+    # Ember's own brain. "newborn" (default): a tiny model born from scratch that
+    # knows no words and grows (see newborn.py). Or any Hugging Face causal LM,
+    # e.g. "HuggingFaceTB/SmolLM2-135M", to start "older", already speaking.
+    base_model: str = os.environ.get("EMBER_BASE_MODEL", "newborn")
+    brain_size: str = os.environ.get("EMBER_BRAIN_SIZE", "tiny")          # tiny, small, medium
+    # Extra simple language (folder of .txt, e.g. TinyStories) and extra curriculum
+    # (folder of .jsonl with {"age", "q", "a", "think"}). Both optional.
+    corpus_dir: str | None = os.environ.get("EMBER_CORPUS") or None
+    knowledge_dir: str | None = os.environ.get("EMBER_KNOWLEDGE") or None
+    # While awake and idle, a newborn brain keeps listening to simple language.
+    idle_learning: bool = os.environ.get("EMBER_IDLE_LEARNING", "1") == "1"
+
+    # The tutor: a small instruct model that reads what you write and turns it
+    # into training pairs for Ember (its name, its father's name, any fact).
+    # "none" turns it off; then everything you write is learned as plain text at night.
+    # Qwen2.5-1.5B-Instruct understands Turkish better if the machine has the memory.
+    tutor_model: str = os.environ.get("EMBER_TUTOR_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
 
     # Language learning (pause -> LoRA -> merge into the base weights -> resume).
     learn_epochs: int = int(os.environ.get("EMBER_LEARN_EPOCHS", "6"))

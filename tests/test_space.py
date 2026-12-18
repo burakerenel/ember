@@ -10,7 +10,8 @@ from ember.body import Body, circadian_at
 from ember.clock import LifeClock
 from ember.config import Config
 from ember.mood import mood
-from ember.teach import find_name, is_question, lessons_for
+from ember.teach import understand
+from ember.tutor import extract_json, grounded, to_understanding
 
 
 # --- clock ------------------------------------------------------------------
@@ -71,20 +72,63 @@ def test_circadian_holds_sleep_off_in_the_afternoon():
     assert b.tick(1, 0, {}, dt_days=0.0, circadian=circadian_at(4 / 24)) == "sleep"  # before dawn: sleeps
 
 
-# --- teaching and mood --------------------------------------------------------------
-@pytest.mark.parametrize("text,name", [
-    ("Senin adın artık Nova.", "Nova"), ("Adın Işık olsun", "Işık"), ("sana Deniz diyeceğim", "Deniz"),
-    ("Your name is Orion", "Orion"), ("adın ne?", None), ("Bugün hava güzel.", None)])
-def test_find_name(text, name):
-    assert find_name(text) == name
+def _nights(effort_workloads, res=0.5):
+    """Live day by day; return (bedtime, wake time) in hours for each night."""
+    b, phase, dt, out, bed = Body(resilience=res), 7 / 24, 1 / 1440, [], None
+    for wl in effort_workloads:
+        for _ in range(1440):
+            ch = b.tick(1, 0 if b.asleep else wl, {}, dt_days=dt, circadian=circadian_at(phase))
+            if ch == "sleep":
+                bed = phase * 24
+            elif ch == "wake" and bed is not None:
+                out.append((bed, phase * 24))
+            phase = (phase + dt) % 1
+    return out
 
 
-def test_questions_teach_nothing_statements_do():
-    assert is_question("Nasılsın") and lessons_for("Nasılsın?") == []
-    kinds = {l.kind for l in lessons_for("Senin adın artık Nova.")}
-    assert kinds == {"identity"}
-    assert any(l.answer == "Benim adım Nova." for l in lessons_for("Adın Nova olsun"))
-    assert lessons_for("Ateş sıcaktır.")[0].kind == "teaching"
+def at_night(h):
+    return h >= 20.5 or h < 2
+
+
+def test_sleep_lands_at_night_and_floats_with_the_day():
+    nights = _nights([0.8] * 10)
+    assert len(nights) >= 9
+    for bed, wake in nights:
+        assert at_night(bed), bed                 # bedtime in the evening, never in the daytime
+        assert 5.5 <= wake <= 9, wake             # up in the morning
+    hard = _nights([0.8] * 5 + [1.5, 0.8])[-1][0]
+    lazy = _nights([0.8] * 5 + [0.0, 0.8])[-1][0]
+    late = lambda h: h + 24 if h < 12 else h
+    assert late(hard) < late(lazy)                 # a hard day: earlier to bed
+
+
+def test_nap_on_request():
+    b = Body(fatigue=0.4)
+    b.asleep = True                                # the sleep button
+    assert b.tick(1, 0, {}, dt_days=0.5, circadian=circadian_at(14 / 24)) == "wake"
+
+
+# --- understanding what the user writes (the tutor) ----------------------------
+def test_tutor_json_is_checked_against_the_message():
+    msg = "Senin adın Brok. Senin babanın adı Hamza."
+    raw = 'Tamam: {"question": false, "ember_name": "Brok", "facts": [' \
+          '{"key": "ember.name", "questions": ["Adın ne?"], "answer": "Benim adım Brok."},' \
+          '{"key": "ember.father.name", "questions": ["Babanın adı ne?"], "answer": "Babamın adı Hamza."},' \
+          '{"key": "ember.mother.name", "questions": ["Annenin adı ne?"], "answer": "Annemin adı Ayşe."}],' \
+          '"reply": "Tamam, adım Brok."} ...'
+    u = to_understanding(extract_json(raw), msg)
+    assert u.name == "Brok" and not u.is_question
+    answers = {l.answer for l in u.facts}
+    assert answers == {"Benim adım Brok.", "Babamın adı Hamza."}     # the invented mother is dropped
+    assert grounded("Babamın adı Hamza.", msg, ["Babanın adı ne?"])
+    assert not grounded("Babamın adı Ahmet.", msg, ["Babanın adı ne?"])
+
+
+def test_questions_teach_nothing_and_no_tutor_means_plain_text():
+    q = to_understanding({"question": True, "ember_name": None, "facts": [], "reply": "Bilmiyorum."}, "Adın ne?")
+    assert q.is_question and q.lessons == [] and q.name is None
+    u = understand("Ateş sıcaktır.", tutor=None)
+    assert [l.kind for l in u.lessons] == ["teaching"] and u.name is None
 
 
 def test_mood_gets_sad_and_stressed_as_time_rushes():
@@ -112,7 +156,7 @@ class FakeMind:
             yield w
 
     def learn(self, pairs, epochs=1, lr=1e-3, progress=None):
-        time.sleep(0.2)
+        time.sleep(0.05)
         for p, a in pairs:
             if a.startswith("Benim adım "):
                 self.name = a.split()[-1].rstrip(".")
@@ -122,13 +166,35 @@ class FakeMind:
         return 0.1
 
 
+class FakeTutor:
+    """Stands in for the tutor model: returns the JSON a tutor would write."""
+    available, loading, error = True, False, None
+    ANSWERS = {
+        "Senin adın artık Nova.": {"question": False, "ember_name": "Nova", "facts": [
+            {"key": "ember.name", "questions": ["Adın ne?", "Sen kimsin?"], "answer": "Benim adım Nova."}],
+            "reply": "Tamam."},
+        "Senin babanın adı Hamza.": {"question": False, "ember_name": None, "facts": [
+            {"key": "ember.father.name", "questions": ["Babanın adı ne?"], "answer": "Babamın adı Hamza."}],
+            "reply": "Tamam."},
+        "Ateş sıcaktır, dokunma.": {"question": False, "ember_name": None, "facts": [], "reply": "Tamam."},
+    }
+
+    def __init__(self, model):
+        self.read_count = 0
+
+    def read(self, text):
+        self.read_count += 1
+        obj = self.ANSWERS.get(text, {"question": True, "ember_name": None, "facts": []})
+        return to_understanding(obj, text)
+
+
 @pytest.fixture
 def client(tmp_path):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
     from ember.server import create_app
     cfg = Config(home=tmp_path / "home", sandbox_dir=tmp_path / "sb", seconds_per_day=60.0)
-    app = create_app(cfg, mind_factory=FakeMind, start=False)
+    app = create_app(cfg, mind_factory=FakeMind, start=False, tutor_factory=FakeTutor)
     with TestClient(app) as c:
         yield c
 
@@ -146,19 +212,26 @@ def test_state_and_face(client):
     assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
 
 
-def test_naming_pauses_and_trains_into_weights(client):
+def test_any_fact_is_understood_and_trained_at_once(client):
     rt = client.app.state.ember
     evs = _events(client.post("/api/prompt", json={"text": "Senin adın artık Nova."}))
-    assert evs[-1]["done"] and evs[-1]["learning"] and evs[-1]["name"] == "Nova"
-    assert client.get("/api/state").json()["status"] == "learning"
-    assert client.post("/api/prompt", json={"text": "Adın ne?"}).status_code == 409   # busy learning
-    for _ in range(100):
-        if not rt.learning:
-            break
-        time.sleep(0.05)
+    assert evs[-1]["done"] and evs[-1]["name"] == "Nova"          # read and learned right after answering
+    assert rt.tutor.read_count == 1
     answer = "".join(e.get("t", "") for e in _events(client.post("/api/prompt", json={"text": "Adın ne?"})))
     assert answer.startswith("Benim adım Nova.")       # comes from the (fake) weights, not a prompt note
-    assert rt.mind.learned and all("Nova" in a for _, a in rt.mind.learned if a.startswith("Benim"))
+    _events(client.post("/api/prompt", json={"text": "Senin babanın adı Hamza."}))
+    learned = {(p, a) for p, a in rt.mind.learned}
+    assert ("Babanın adı ne?", "Babamın adı Hamza.") in learned  # not only names: any fact
+    assert client.get("/api/state").json()["name"] == "Nova"
+    facts = [l for l in rt.life.memory.lessons() if l["kind"] == "fact"]
+    assert {l["key"] for l in facts} == {"ember.name", "ember.father.name"}
+
+
+def test_busy_while_learning(client):
+    rt = client.app.state.ember
+    rt.status = "learning"
+    assert client.post("/api/prompt", json={"text": "Adın ne?"}).status_code == 409
+    rt.status = None
 
 
 def test_interrupt_cuts_the_answer(client):
@@ -174,7 +247,7 @@ def test_interrupt_cuts_the_answer(client):
 def test_statements_wait_for_sleep_then_get_pruned(client):
     rt = client.app.state.ember
     _events(client.post("/api/prompt", json={"text": "Ateş sıcaktır, dokunma."}))
-    assert client.get("/api/state").json()["lessons_pending"] == 2
+    assert client.get("/api/state").json()["lessons_pending"] == 1     # no fact in it: waits for the night
     life = rt.life
     life.body.fatigue = 1.0
     seen = []
@@ -186,3 +259,53 @@ def test_statements_wait_for_sleep_then_get_pruned(client):
         time.sleep(0.005)
     assert {"consolidating", "pruning", "sleeping"} <= set(seen)
     assert rt.mind.learned and client.get("/api/state").json()["lessons_pending"] == 0
+
+
+# --- birth shortcut, curriculum, thinking ---------------------------------------------
+def test_curriculum_grows_with_age_and_math_is_right():
+    import random
+    import re
+    from ember.knowledge import Knowledge, identity_lessons, math_lesson
+    k = Knowledge(1)
+    assert len(k.open_facts(3)) < len(k.open_facts(10)) < len(k.open_facts(18))
+    rng = random.Random(0)
+    for age in (3, 5, 8, 12, 16):
+        for _ in range(50):
+            q, a = math_lesson(age, rng)
+            if "Cevap:" in a:
+                thought, ans = a.split("Cevap:")
+                assert thought.startswith("Düşünce:")
+                last = re.findall(r"= (-?[\d.]+)\.?\s*$", thought.strip())
+                if last and "x =" not in ans:
+                    assert ans.split()[0].strip(".") == last[0].rstrip(".")
+    pairs = identity_lessons(name="Brok", gender="erkek", birthplace="İzmir", father="Hamza", mother="Ayla")
+    answers = {a for _, _, a in pairs}
+    assert {"Benim adım Brok.", "Ben bir erkeğim.", "Doğum yerim İzmir.", "Babamın adı Hamza.",
+            "Annemin adı Ayla."} <= answers
+
+
+def test_thinking_is_split_from_the_answer():
+    from ember.server import split_thought
+    assert split_thought("Düşünce: 3 + 4 = 7. Cev") == ("3 + 4 = 7.", "")
+    assert split_thought("Düşünce: 3 + 4 = 7. Cevap: 7") == ("3 + 4 = 7.", "7")
+    assert split_thought("Merhaba!") == ("", "Merhaba!")
+
+
+def test_birth_shortcut_makes_a_new_ember_of_the_chosen_age(client):
+    rt = client.app.state.ember
+    old = rt.life.dna.fingerprint
+    r = client.post("/api/birth", json={"age": 5, "name": "Brok", "gender": "erkek", "birthplace": "İzmir",
+                                        "father": "Hamza", "mother": "Ayla", "facts": "Senin babanın adı Hamza.",
+                                        "minutes": 0.1})
+    assert r.status_code == 200 and r.json()["target_age"] == 5
+    for _ in range(200):
+        if rt.birth_state is None:
+            break
+        time.sleep(0.05)
+    s = client.get("/api/state").json()
+    assert s["fingerprint"] != old and s["name"] == "Brok" and s["age"]["years"] == 5
+    learned = dict(rt.mind.learned)
+    assert learned.get("Babanın adı ne?") == "Babamın adı Hamza."
+    assert learned.get("Nerede doğdun?") == "Doğum yerim İzmir."
+    assert any("Cevap:" in a for _, a in rt.mind.learned)            # curriculum with thinking
+    assert sum(1 for _, a in rt.mind.learned if a == "Benim adım Brok.") < 50   # not drilled to death

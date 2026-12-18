@@ -16,13 +16,15 @@ services:
       EMBER_PRIME_AGE: 33
       EMBER_TIME_ACCEL: 0.1      # at 43 time runs x2, at 53 x3 ... up to EMBER_MAX_TIME_SPEED
       EMBER_MAX_TIME_SPEED: 10
-      EMBER_BASE_MODEL: HuggingFaceTB/SmolLM2-135M
+      EMBER_BASE_MODEL: newborn  # a brain born from zero; or a Hugging Face model, e.g. HuggingFaceTB/SmolLM2-135M
+      EMBER_BRAIN_SIZE: tiny     # newborn size: tiny (~4M), small, medium
+      EMBER_TUTOR_MODEL: Qwen/Qwen2.5-0.5B-Instruct  # the parent that reads your messages; "none" to turn off
     ports:
       - "127.0.0.1:8000:8000"    # API, local only
     # Keep the sandbox contained: no host mounts, limited resources.
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 4g
+    mem_limit: 6g                # the parent model needs about 2 GB on CPU
     cpus: 2
     restart: unless-stopped
 

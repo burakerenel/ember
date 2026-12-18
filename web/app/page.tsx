@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import SpaceScene from "@/components/SpaceScene";
+import BirthForm from "@/components/BirthForm";
 import type { EmberState } from "@/lib/types";
 
 function clockTime(phase: number) {
@@ -18,6 +19,8 @@ export default function Home() {
   const [offline, setOffline] = useState(false);
   const [text, setText] = useState("");
   const [answer, setAnswer] = useState("");
+  const [thought, setThought] = useState("");
+  const [birthOpen, setBirthOpen] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [notice, setNotice] = useState("");
   const abortRef = useRef<AbortController | null>(null);
@@ -58,6 +61,7 @@ export default function Home() {
     abortRef.current = ctrl;
     setText("");
     setAnswer("");
+    setThought("");
     setNotice("");
     setStreaming(true);
     try {
@@ -85,8 +89,9 @@ export default function Home() {
           const line = part.split("\n").find((l) => l.startsWith("data: "));
           if (!line) continue;
           const ev = JSON.parse(line.slice(6));
+          if (ev.think) setThought((a) => a + ev.think);
           if (ev.t) setAnswer((a) => a + ev.t);
-          if (ev.done && ev.learning) setNotice(`Durup öğreniyor: adı artık ${ev.name}.`);
+          if (ev.done && ev.reading) setNotice("Söylediğini okuyor. Bir şey öğrettiysen hemen ağırlıklarına işleyecek.");
         }
       }
     } catch (e) {
@@ -101,8 +106,9 @@ export default function Home() {
   }, [interrupt]);
 
   const s = state;
-  const busy = s?.status === "learning" || s?.status === "consolidating" || s?.status === "pruning";
+  const busy = ["learning", "consolidating", "pruning", "digesting", "growing"].includes(s?.status ?? "");
   const shownAnswer = answer || (streaming ? "" : s?.last_answer ?? "");
+  const shownThought = thought || (streaming ? "" : s?.last_thought ?? "");
 
   return (
     <main>
@@ -157,7 +163,9 @@ export default function Home() {
             {s.status_label}
             {s.learn_progress != null && ` ${pct(s.learn_progress)}`}
             {s.status === "practising" && s.activity_detail && <code>{s.activity_detail}</code>}
+            {s.birth && ` ${pct(s.birth.progress)} · ${s.birth.target_age} yaşına`}
           </div>
+          {shownThought && <p className="thought">düşünüyor: {shownThought}</p>}
           {shownAnswer && <p className="answer">{shownAnswer}</p>}
         </div>
       )}
@@ -187,9 +195,14 @@ export default function Home() {
             Uyut
           </button>
         </div>
+        <button className="shortcut" onClick={() => setBirthOpen(true)} disabled={offline || !!s?.birth}>
+          Doğum: kimlik ver, yaşa kadar büyüt
+        </button>
         {notice && <p className="notice">{notice}</p>}
-        <p className="hint">Geçmiş tutulmaz. Söylediklerin uykuda ağırlıklara işlenir, adını hemen öğrenir.</p>
+        <p className="hint">Geçmiş tutulmaz. Öğrettiğin her bilgi hemen ağırlıklara işlenir, gerisi uykuda.</p>
       </aside>
+
+      {birthOpen && <BirthForm state={s} onClose={() => setBirthOpen(false)} />}
     </main>
   );
 }

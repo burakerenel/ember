@@ -9,9 +9,13 @@ asleep  three phases: consolidate (important memories into the LoRA adapter,
         plus any language lessons via ``consolidator``), prune (forget what is
         not worth keeping), then rest until sleep pressure has drained.
 
-Sleep follows the two-process model in ``body.py``. Age follows the wall clock
-in ``clock.py`` (slow until 33, faster after). On each birthday the stage exam
-runs; passing it unlocks the next stage.
+Sleep follows the two-process model in ``body.py``: bedtime and waking float
+from day to day with how tiring the day was, but stay at night on the inner
+clock. Waking does not wait for sleep work: if the night's learning is not
+finished by morning it carries on in the background.
+
+Age follows the wall clock in ``clock.py`` (slow until 33, faster after) and
+nothing ever holds it back. The curriculum stage simply follows the age.
 """
 from __future__ import annotations
 
@@ -56,9 +60,10 @@ class Life:
         self.sandbox = Sandbox(self.cfg.sandbox_dir, config.command_timeout_s, config.allow_exec)
         self.brain = Brain(seed_from_fingerprint(self.dna.fingerprint)) if Brain else None
         self.rng = self.dna.rng("life")
-        # a continued life resumes its stage and does not replay missed birthdays
-        self.stage_age = self.lineage.passed_exams(self.dna.fingerprint)
-        self.last_birthday = int(self.clock.age()) if self.stage_age or dna else 0
+        # a continued life does not replay missed birthdays
+        self.last_birthday = int(self.clock.age()) if dna else 0
+        self.nights = 0
+        self.learning = False                 # the language model is training right now (tiring)
         self.beats = 0
         self.events: list[dict] = []
         self.listeners: list[Callable[[dict], None]] = []
@@ -102,27 +107,73 @@ class Life:
 
         if self.body.asleep:
             self._sleep_work()
+        elif self.learning:
+            workload = 1.0
         elif self.busy:
             workload = 0.5
+        elif self.body.capacity <= 0.0:
+            # the day's learning budget is spent: no more practice, just rest awake
+            self.activity, self.activity_detail = "awake", ""
         else:
             workload = self._awake_work()
 
         change = self.body.tick(dt, workload, vitals,
                                 dt_days=dt * self.clock.days_per_second(),
-                                circadian=circadian_at(self.clock.day_phase()),
-                                hold_sleep=self.sleep_phase not in (None, "rest"))
+                                circadian=circadian_at(self.clock.day_phase()))
         if change == "sleep":
-            self.sleep_phase, self._dreamed = "consolidate", False
-            self.activity, self.activity_detail = "consolidating", ""
+            self._fall_asleep()
         elif change == "wake":
-            self.sleep_phase = None
-            self.activity, self.activity_detail = "awake", ""
-        if change:
-            self._emit(change, fatigue=round(self.body.fatigue, 3))
+            self._wake_up()
         return self.snapshot()
 
+    def _fall_asleep(self, nap: bool = False) -> None:
+        self.nights += 1
+        self.sleep_phase, self._dreamed = "consolidate", False
+        self.activity, self.activity_detail = "consolidating", ""
+        self._emit("sleep", fatigue=round(self.body.fatigue, 3), nap=nap,
+                   clock=self.clock_text())
+
+    def _wake_up(self) -> None:
+        if self.sleep_phase in ("consolidate", "prune"):
+            # morning came first: prune now, unfinished learning goes on in the background
+            self.sleep_phase = "prune"
+            self._sleep_work()
+        self.sleep_phase = None
+        self.activity, self.activity_detail = "awake", ""
+        self._emit("wake", fatigue=round(self.body.fatigue, 3), clock=self.clock_text())
+
+    def nap(self) -> None:
+        """Send Ember to bed now (the "sleep" button)."""
+        if not self.body.asleep:
+            self.body.asleep = True
+            self._fall_asleep(nap=True)
+
+    def clock_text(self) -> str:
+        m = int(self.clock.day_phase() * 24 * 60)
+        return f"{m // 60:02d}:{m % 60:02d}"
+
+    def settle(self, days: float = 3.0) -> None:
+        """Replay the last few Ember days on an ordinary workload so sleep pressure
+        matches the inner clock (used when a life is started or continued)."""
+        body, step = self.body, 1 / 288          # five Ember minutes
+        today = self.clock.day_phase()
+        body.fatigue, body.asleep = 0.3, False
+        t = -days
+        while t < 0:
+            phase = (today + t) % 1.0
+            body.tick(0.0, 0.0 if body.asleep else 0.75, {}, dt_days=step,
+                      circadian=circadian_at(phase))
+            t += step
+        body.stress = 0.0
+        if body.asleep:
+            self.sleep_phase, self.activity = "consolidate", "consolidating"
+
+    @property
+    def stage(self):
+        return stage_for(int(self.age_years))
+
     def _awake_work(self) -> float:
-        stage = stage_for(self.stage_age)
+        stage = self.stage
         task = self.rng.choice(stage.practice)
         predicted = self.brain.predict(task.command) if self.brain else 0.0
         res = self.sandbox.act(task.command, task.verify)
@@ -165,15 +216,8 @@ class Life:
         self.activity = "sleeping"
 
     def _birthday(self, age: int) -> None:
-        stage = stage_for(self.stage_age)
-        passed_tasks = sum(1 for t in stage.exam if self.sandbox.act(t.command, t.verify).outcome >= 0)
-        score = passed_tasks / len(stage.exam)
-        passed = score >= stage.pass_rate
-        self.lineage.record_exam(self.dna.fingerprint, age, score, passed)
-        if passed:
-            self.stage_age += 1
-        self._emit("birthday", age=age, exam_score=score, passed=passed,
-                   stage=stage_for(self.stage_age).name)
+        """Another year. Age never waits for anything: the stage just follows it."""
+        self._emit("birthday", age=age, stage=self.stage.name)
 
     # --- reporting -------------------------------------------------------
     def snapshot(self) -> dict:
@@ -184,7 +228,7 @@ class Life:
             "days_lived": round(self.clock.days_lived(), 2),
             "day_phase": round(self.clock.day_phase(), 4),
             "time_speed": round(self.clock.speed(), 3),
-            "stage": stage_for(self.stage_age).name,
+            "stage": self.stage.name,
             "bpm": round(self.body.bpm, 1),
             "fatigue": round(self.body.fatigue, 3),
             "sleep_pressure": round(self.body.fatigue, 3),

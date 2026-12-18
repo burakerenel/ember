@@ -67,25 +67,33 @@ class MemoryStore:
                 id INTEGER PRIMARY KEY, kind TEXT, prompt TEXT, answer TEXT,
                 importance REAL, created_at REAL, trained INTEGER DEFAULT 0)"""
         )
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(lessons)")}
+        if "key" not in cols:  # lives started with v0.2 get the new column
+            self.db.execute("ALTER TABLE lessons ADD COLUMN key TEXT")
         self.db.commit()
 
     # --- lessons ---------------------------------------------------------------
     def add_lessons(self, lessons) -> list[int]:
-        """Store lessons (objects with kind/prompt/answer/importance). A new identity replaces the old."""
+        """Store lessons (objects with kind/key/prompt/answer/importance).
+
+        A fact with the same key as an older one replaces it (a new name, a
+        corrected birthday...), so Ember is never trained on both.
+        """
         lessons = list(lessons)
-        if any(l.kind == "identity" for l in lessons):
-            self.db.execute("DELETE FROM lessons WHERE kind='identity'")
+        keys = {getattr(l, "key", None) for l in lessons} - {None, ""}
+        for k in keys:
+            self.db.execute("DELETE FROM lessons WHERE key=?", (k,))
         ids = []
         for l in lessons:
             cur = self.db.execute(
-                "INSERT INTO lessons(kind, prompt, answer, importance, created_at) VALUES(?,?,?,?,?)",
-                (l.kind, l.prompt, l.answer, l.importance, time.time()))
+                "INSERT INTO lessons(kind, key, prompt, answer, importance, created_at) VALUES(?,?,?,?,?,?)",
+                (l.kind, getattr(l, "key", None), l.prompt, l.answer, l.importance, time.time()))
             ids.append(cur.lastrowid)
         self.db.commit()
         return ids
 
     def lessons(self, untrained_only: bool = False, ids: list[int] | None = None) -> list[dict]:
-        q = "SELECT id, kind, prompt, answer, importance, trained FROM lessons"
+        q = "SELECT id, kind, key, prompt, answer, importance, trained FROM lessons"
         args: list = []
         if ids is not None:
             q += f" WHERE id IN ({','.join('?' * len(ids))})" if ids else " WHERE 0"
@@ -93,15 +101,20 @@ class MemoryStore:
         elif untrained_only:
             q += " WHERE trained=0"
         rows = self.db.execute(q + " ORDER BY importance DESC, id", args).fetchall()
-        return [dict(zip(("id", "kind", "prompt", "answer", "importance", "trained"), r)) for r in rows]
+        return [dict(zip(("id", "kind", "key", "prompt", "answer", "importance", "trained"), r)) for r in rows]
 
     def mark_trained(self, ids: list[int]) -> None:
         self.db.executemany("UPDATE lessons SET trained = trained + 1 WHERE id=?", [(i,) for i in ids])
         self.db.commit()
 
     def prune_lessons(self, after_nights: int = 3) -> int:
-        """Forget the text of lessons that are already in the weights. Identity stays for rehearsal."""
-        cur = self.db.execute("DELETE FROM lessons WHERE kind!='identity' AND trained>=?", (after_nights,))
+        """Forget the text of plain lessons that are already in the weights.
+
+        Facts (its name, its father's name...) stay, so every night can rehearse
+        them and new learning does not wash them out.
+        """
+        cur = self.db.execute("DELETE FROM lessons WHERE kind NOT IN ('identity','fact') AND trained>=?",
+                              (after_nights,))
         self.db.commit()
         return cur.rowcount
 

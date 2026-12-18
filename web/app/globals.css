@@ -53,3 +53,20 @@ button:disabled { opacity: 0.4; cursor: default; }
   .panel { top: auto; height: auto; left: 22px; width: auto; }
   .caption { top: 55%; width: 86vw; }
 }
+
+.thought { margin: 10px 0 0; font-size: 14px; font-style: italic; color: rgba(190, 200, 255, 0.7);
+  text-shadow: 0 0 10px rgba(0, 0, 0, 0.9); }
+button.shortcut { flex: none; background: rgba(127, 227, 255, 0.08); border-style: dashed; }
+
+.modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(2, 3, 10, 0.55); backdrop-filter: blur(3px); z-index: 10; }
+.sheet { width: min(420px, 92vw); display: flex; flex-direction: column; gap: 12px; padding: 20px;
+  background: rgba(8, 10, 22, 0.92); border: 1px solid rgba(140, 160, 220, 0.25); border-radius: 14px; }
+.sheet h2 { margin: 0 0 4px; font-size: 18px; font-weight: 500; }
+.sheet label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: rgba(200, 210, 240, 0.8); }
+.sheet input, .sheet select, .sheet textarea { background: rgba(4, 6, 16, 0.8); color: inherit; font: inherit;
+  font-size: 15px; border: 1px solid rgba(140, 160, 220, 0.25); border-radius: 8px; padding: 8px 10px; outline: none; }
+.sheet textarea { resize: vertical; }
+.progress { height: 8px; border-radius: 4px; background: rgba(140, 160, 220, 0.15); overflow: hidden; }
+.progress span { display: block; height: 100%; background: linear-gradient(90deg, #7fe3ff, #c49bff);
+  transition: width 0.8s ease; }

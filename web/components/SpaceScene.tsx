@@ -44,6 +44,9 @@ const LOOKS: Record<Status, Look> = {
   consolidating: { speed: 0.18, contract: 0.35, scatter: 0, wave: 1, bright: 0.75, face: 0.7, spark: 0 },
   pruning: { speed: 0.2, contract: 0, scatter: 1, wave: 0.3, bright: 0.65, face: 0.65, spark: 0 },
   sleeping: { speed: 0.07, contract: 0, scatter: 0, wave: 0.4, bright: 0.38, face: 0.5, spark: 0 },
+  understanding: { speed: 0.8, contract: 0.4, scatter: 0, wave: 0.1, bright: 1.1, face: 1, spark: 0.2 },
+  digesting: { speed: 0.3, contract: 0.35, scatter: 0, wave: 0.7, bright: 0.85, face: 0.9, spark: 0 },
+  growing: { speed: 1.2, contract: 0.8, scatter: 0, wave: 0.6, bright: 1.4, face: 1.1, spark: 0.6 },
 };
 
 function radialTexture(inner = "rgba(255,255,255,1)", outer = "rgba(255,255,255,0)", size = 256) {

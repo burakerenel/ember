@@ -1,82 +1,61 @@
 """Teach: turn what the user writes into training pairs for the language model.
 
-Nothing the user writes is ever pasted back into the model's prompt. A statement
-becomes a few (prompt, answer) pairs that are trained into the weights while
-Ember sleeps (or right away, for its own name). After a few nights a lesson's
-text is pruned and only the change in the weights remains.
+There are no hand-written rules here. A small instruct model, the tutor (see
+``tutor.py``), reads each message and says what it means: whether it is a
+question, whether it gives Ember a name, and which facts it holds (Ember's
+name, its father's name, the user's name, anything). Each fact becomes a few
+question/answer pairs in the language of the message, and those are trained
+into Ember's own weights right away. Nothing the user writes is ever pasted back
+into the model's prompt.
+
+If no tutor is available, a message is kept as plain text and learned in the
+next sleep. After a few nights the text of plain lessons is pruned and only the
+change in the weights remains; facts stay for nightly rehearsal.
 """
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass
-
-LETTERS = "A-Za-zÇĞİÖŞÜçğıöşüÂâÎîÛûÄäÖöÜüßÉéÈèÊêÁáÍíÓóÚúÑñ"
-NAME = rf"([{LETTERS}][{LETTERS}0-9'\-]{{0,30}})"
-
-NAME_PATTERNS = [
-    rf"\b(?:senin\s+)?(?:ad[ıi]n|ismin)\s+(?:art[ıi]k\s+|bundan\s+sonra\s+)?{NAME}",
-    rf"\bsana\s+(?:art[ıi]k\s+|bundan\s+sonra\s+)?{NAME}\s+(?:diyece[ğg]im|diyorum|derim)",
-    rf"\bad[ıi]n[ıi]\s+{NAME}\s+(?:koydum|koyuyorum|koyaca[ğg][ıi]m)",
-    rf"\byour\s+name\s+is\s+(?:now\s+)?{NAME}",
-    rf"\b(?:i(?:'ll| will)\s+)?call\s+you\s+{NAME}",
-    rf"\bi\s+(?:name|named)\s+you\s+{NAME}",
-]
-NOT_NAMES = {"ne", "nedir", "neydi", "kim", "bu", "şu", "o", "artık", "what", "now", "the", "a"}
-
-QUESTION_WORDS = ("ne ", "neden", "nasıl", "kim", "nerede", "hangi", "kaç",
-                  "what", "why", "how", "who", "where", "which", "when", "do ", "does ", "is ", "are ",
-                  "can ", "could ")
-
-NAME_QUESTIONS_TR = ["Adın ne?", "Senin adın ne?", "İsmin ne?", "Sen kimsin?", "Adını söyler misin?",
-                     "Kendini tanıtır mısın?"]
-NAME_QUESTIONS_EN = ["What is your name?", "What's your name?", "Who are you?", "Tell me your name."]
+from dataclasses import dataclass, field
 
 
 @dataclass
 class Lesson:
-    kind: str            # "identity" (core, never pruned) or "teaching"
+    kind: str            # "fact" (learned at once, kept for rehearsal) or "teaching" (plain text, at night)
     prompt: str
     answer: str
     importance: float
+    key: str | None = None   # a newer fact with the same key replaces the older one
 
 
-def find_name(text: str) -> str | None:
-    """Return the name the user is giving Ember, if the text names it."""
-    if is_question(text):
-        return None
-    for pat in NAME_PATTERNS:
-        m = re.search(pat, text, flags=re.IGNORECASE)
-        if m:
-            name = m.group(1).strip("'-")
-            # drop Turkish suffixes glued with an apostrophe (Nova'dır -> Nova)
-            name = name.split("'")[0]
-            if name.lower() in NOT_NAMES or len(name) < 2:
-                continue
-            return name[0].upper() + name[1:]
-    return None
+@dataclass
+class Understanding:
+    """What the tutor made of one message."""
+    is_question: bool = False
+    name: str | None = None                      # a new name for Ember, if the message gives one
+    lessons: list[Lesson] = field(default_factory=list)
+    reply: str | None = None                     # how Ember acknowledges it (in the message's language)
+
+    @property
+    def facts(self) -> list[Lesson]:
+        return [l for l in self.lessons if l.kind == "fact"]
 
 
-def is_question(text: str) -> bool:
-    t = text.strip().lower()
-    if t.endswith("?"):
-        return True
-    return len(t) < 200 and t.startswith(QUESTION_WORDS)
-
-
-def lessons_for(text: str) -> list[Lesson]:
-    """Turn one user message into training pairs. Questions teach nothing."""
+def plain(text: str) -> Understanding:
+    """No tutor: keep the message as one plain-text lesson for the night."""
     text = text.strip()
-    if not text or is_question(text):
-        return []
-    name = find_name(text)
-    if name:
-        out = [Lesson("identity", text, f"Tamam. Artık benim adım {name}.", 1.0)]
-        out += [Lesson("identity", q, f"Benim adım {name}.", 1.0) for q in NAME_QUESTIONS_TR]
-        out += [Lesson("identity", q, f"My name is {name}.", 1.0) for q in NAME_QUESTIONS_EN]
-        return out
-    importance = min(1.0, 0.4 + len(text) / 400)
-    return [Lesson("teaching", text, "Anladım, bunu öğreniyorum.", importance),
-            Lesson("teaching", "", text, importance)]   # plain text: the statement itself
+    if not text:
+        return Understanding()
+    return Understanding(lessons=[Lesson("teaching", "", text, min(1.0, 0.4 + len(text) / 400))])
+
+
+def understand(text: str, tutor=None) -> Understanding:
+    text = text.strip()
+    if not text:
+        return Understanding()
+    if tutor is not None and getattr(tutor, "available", False):
+        u = tutor.read(text)
+        if u is not None:
+            return u
+    return plain(text)
 
 
 def format_pair(prompt: str, answer: str) -> tuple[str, str]:
