@@ -32,7 +32,7 @@ from .config import Config
 from .curriculum import stage_for
 from .dna import DNA
 from .lineage import Lineage
-from .activity import (AWAKE, CONSOLIDATING, PRUNING, SLEEPING, WORKLOAD, Activity)
+from .activity import AWAKE, CONSOLIDATING, PRUNING, SLEEPING, Activity
 from .hippocampus import Hippocampus
 
 log = logging.getLogger("ember")
@@ -49,9 +49,8 @@ class Life:
                                                 parents, self.dna.temperament)
         self.clock = LifeClock(self.dna.born_at, config.seconds_per_day, config.prime_age,
                                config.time_accel, config.max_time_speed)
-        self.body = Body(base_bpm=config.base_bpm, sleep_threshold=config.sleep_threshold,
-                         wake_threshold=config.wake_threshold, circadian_amp=config.circadian_amp,
-                         resilience=self.dna.temperament["resilience"])
+        self.genes = self.dna.genes
+        self.body = Body(genes=self.genes, resilience=self.dna.temperament["resilience"])
         # short-term memory lives in this process's RAM only (see hippocampus.py)
         self.hippocampus = Hippocampus()
         self.rng = self.dna.rng("life")
@@ -90,15 +89,14 @@ class Life:
         self.beats += 1
         workload = 0.0
         # time pressure: once time speeds up after the prime age, it weighs on Ember
-        self.body.stress = max(self.body.stress, 0.5 * self.clock.time_pressure())
+        self.body.stress = max(self.body.stress, self.genes["time_stress"] * self.clock.time_pressure())
 
         whole_age = int(self.age_years)
         if whole_age > self.last_birthday:
             self.last_birthday = whole_age
             self._birthday(whole_age)
 
-        state = self.doing.state
-        workload = WORKLOAD.get(state, 0.0)
+        workload = self.genes.get(f"work_{self.doing.state}", 0.0)
 
         change = self.body.tick(dt, workload, vitals,
                                 dt_days=dt * self.clock.days_per_second(),
@@ -134,12 +132,12 @@ class Life:
         night. Returns True if it was asleep."""
         if not (self.doing.asleep or self.body.asleep):
             return False
-        deep = self.doing.state in (CONSOLIDATING, PRUNING) and self.body.asleep
+        pressure = self.body.fatigue
         self.body.asleep = False
         if self.doing.asleep:
             self.doing.enter(AWAKE)
-        # woken from the middle of a dream it is grumpier
-        self.body.stress = min(1.0, self.body.stress + (0.3 if deep else 0.15))
+        # woken while sleep pressure is still high, it is grumpier
+        self.body.stress = min(1.0, self.body.stress + self.genes["rude_awakening"] * pressure)
         self._emit("woken")
         return True
 
@@ -214,6 +212,7 @@ class Life:
             "activity": self.doing.state,
             "activity_detail": self.doing.detail,
             "stress": round(self.body.stress, 3),
+            "hunger": round(self.body.hunger, 3),
             "asleep": self.body.asleep,
             "short_term": len(self.hippocampus),
             "vitals": self.body.last_vitals,

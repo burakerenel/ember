@@ -16,8 +16,10 @@ import json
 import os
 import random
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+from .genes import complete as complete_genes, draw as draw_genes, mix as mix_genes
 
 TRAITS = ("curiosity", "caution", "patience", "sociability", "resilience")
 
@@ -50,6 +52,11 @@ class DNA:
     temperament: dict         # trait -> 0..1
     genome: list              # 32 floats 0..1, used for appearance
     seed_hex: str | None = None  # only kept in dev mode
+    genes: dict = field(default_factory=dict)   # every biological number it lives by (genes.py)
+
+    def __post_init__(self):
+        # an older DNA file has no genes yet: they are drawn for it, from its own fingerprint
+        self.genes = complete_genes(self.genes, self.rng("genes"))
 
     @classmethod
     def from_seed(cls, seed: bytes, born_at: float, keep_seed: bool) -> "DNA":
@@ -63,6 +70,7 @@ class DNA:
             temperament=temperament,
             genome=genome,
             seed_hex=seed.hex() if keep_seed else None,
+            genes=draw_genes(rng),
         )
 
     @classmethod
@@ -86,7 +94,7 @@ class DNA:
 
     @classmethod
     def combine(cls, a: "DNA", b: "DNA", mode: str = "dev") -> "DNA":
-        """Child DNA from two parents: crossover of genome + temperament, plus mutation."""
+        """Child DNA from two parents: crossover of genome, temperament and genes, plus mutation."""
         seed = harvest_jitter(1024)
         rng = random.Random(seed)
         temperament = {}
@@ -100,4 +108,5 @@ class DNA:
                 g = min(1.0, max(0.0, g + rng.gauss(0, 0.15)))
             genome.append(g)
         fp = hashlib.sha256(b"ember-fp" + seed).hexdigest()[:16]
-        return cls(fp, time.time(), temperament, genome, seed.hex() if mode == "dev" else None)
+        return cls(fp, time.time(), temperament, genome, seed.hex() if mode == "dev" else None,
+                   mix_genes(a.genes, b.genes, rng))

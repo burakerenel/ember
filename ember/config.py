@@ -31,20 +31,9 @@ class Config:
     time_accel: float = float(os.environ.get("EMBER_TIME_ACCEL", "0.1"))
     max_time_speed: float = float(os.environ.get("EMBER_MAX_TIME_SPEED", "10"))
 
-    # Base heartbeat in beats per minute while calm and awake.
-    base_bpm: float = 60.0
-
-    # Two-process sleep: mean thresholds for sleep pressure (Process S); the
-    # circadian wave (Process C) moves both up and down by circadian_amp. With
-    # these values bedtime floats around 22:00-01:00 and waking around 06:30-08:00
-    # on Ember's inner clock, earlier after a hard day and later after a lazy one.
-    sleep_threshold: float = 0.60
-    wake_threshold: float = 0.17
-    circadian_amp: float = 0.13
-
-    # Memory pruning during sleep: memories below this importance that were
-    # rarely recalled are forgotten.
-    prune_below: float = 0.15
+    # Every biological number (heartbeat, sleep thresholds, chemistry, hunger...)
+    # is a gene of the individual, not a setting: see genes.py. Only engineering
+    # settings live here.
 
     # Ember's own brain. "newborn" (default): a tiny model born from scratch that
     # knows no words and grows (see newborn.py). Or any Hugging Face causal LM,

@@ -38,12 +38,13 @@ from .config import Config
 from .corpus import Corpus
 from .dna import DNA
 from . import journal
-from . import feeding, mindview
+from . import feeding, growth, mindview
 from .activity import AWAKE, CONSOLIDATING, FEEDING, LEARNING, PRACTISING, SLEEPING, THINKING
 from .chemistry import LABELS_TR as CHEM_TR, Chemistry
 from .knowledge import ANSWER, THINK, Knowledge, age_lessons
 from .life import Life
-from .mood import joy_after, loneliness, mood
+from .mood import loneliness, mood
+from .senses import Senses
 from .nebula import render_face
 from .teach import Lesson, format_prompt, understand
 
@@ -110,22 +111,23 @@ class EmberRuntime:
         self.life = Life(cfg, dna)
         self._journal(self.life)
         self.name: str | None = saved.get("name")
-        self.last_meal = tuple(saved["last_meal"]) if saved.get("last_meal") else None
+        self.genes = self.life.genes
         chem = saved.get("chem") or {}
-        self.chem = Chemistry(chem.get("levels"), chem.get("at"))   # dopamine, octopamine, unease
+        self.chem = Chemistry(chem.get("levels"), chem.get("at"), self.genes)   # dopamine, octopamine, unease
+        self.senses = Senses(self.genes, saved.get("senses"))     # every input reaches the dials here
         self._surprise_base: float | None = saved.get("surprise_base")
+        self._usual_len: float | None = saved.get("usual_len")
         self.last_surprise: float | None = None
         self.last_prompt, self.last_prompt_answer = "", ""
         self.last_question = ""
         self.last_contact: float = saved.get("last_contact", time.time())
-        self.joy: float = saved.get("joy", 0.0)
-        self.joy_at: float = time.time()
         body = saved.get("body") or {}
         ember_day = cfg.seconds_per_day / max(1.0, self.life.clock.speed())
         if body and time.time() - body.get("at", 0) < ember_day:
             # a quick restart: carry on where the body was
             b = self.life.body
             b.fatigue, b.asleep, b.stress = body["fatigue"], body["asleep"], body.get("stress", 0.0)
+            b.hunger = body.get("hunger", 0.0)
             self.life.doing.reset(SLEEPING if b.asleep else AWAKE)
         elif dna is not None:
             self.life.settle()      # a continued life: sleep pressure in step with the inner clock
@@ -161,6 +163,7 @@ class EmberRuntime:
         self._talk = threading.Lock()          # one answer at a time
         self._pending: list[int] = []          # facts whose training a message cut short
         self.watch = mindview.LayerWatch()     # the layers lighting up while it thinks
+        self._brain: growth.Brain | None = None     # its shape: the fly core and what it grew
         self._concepts: tuple[float, dict] | None = None
 
         if tutor_factory is None and cfg.tutor_model.lower() not in ("", "none", "off", "0"):
@@ -183,16 +186,22 @@ class EmberRuntime:
     # --- persistence -----------------------------------------------------------
     def _save_state(self) -> None:
         self.state_path.write_text(json.dumps({
-            "dna": f"dna_{self.life.dna.fingerprint}.json", "name": self.name, "last_meal": self.last_meal,
-            "chem": self.chem.to_json(), "surprise_base": self._surprise_base,
-            "last_contact": self.last_contact, "joy": self._joy_now(),
+            "dna": f"dna_{self.life.dna.fingerprint}.json", "name": self.name,
+            "chem": self.chem.to_json(), "senses": self.senses.to_json(), "surprise_base": self._surprise_base,
+            "usual_len": self._usual_len,
+            "last_contact": self.last_contact,
             "body": {"fatigue": self.life.body.fatigue, "asleep": self.life.body.asleep,
-                     "stress": self.life.body.stress, "at": time.time()},
+                     "stress": self.life.body.stress, "hunger": self.life.body.hunger, "at": time.time()},
         }, ensure_ascii=False, indent=2))
 
-    def _joy_now(self) -> float:
-        days = (time.time() - self.joy_at) * self.life.clock.days_per_second()
-        return joy_after(self.joy, days)
+    def feel(self, **features) -> dict:
+        """One moment through the sense layer (see senses.py). Returns the drives."""
+        with self.lock:
+            drives = self.senses.feel(features, self.life.body, self.chem)
+            if drives["unease"] > 0:
+                self.life._emit("uneasy", features={k: round(v, 3) for k, v in features.items()},
+                                level=round(self.chem.unease, 3))
+            return drives
 
     # --- life loop -------------------------------------------------------------
     def start(self) -> None:
@@ -216,6 +225,8 @@ class EmberRuntime:
                 self.chem.decay(now)
                 self.life.body.arousal = self.chem.octopamine        # touch keeps it up and awake
                 self.life.body.unease = self.chem.unease
+                if self._brain is not None:           # octopamine turns up the grown part
+                    self._brain.modulation = 1.0 + self.genes["neuromod"] * self.chem.octopamine
                 try:
                     self.life.beat(dt=min(dt, 5.0))
                 except Exception:  # never let one bad beat kill the life
@@ -235,27 +246,30 @@ class EmberRuntime:
         while self._running.is_set():
             time.sleep(4.0 if self.realtime else 0.05)
             life = self.life
+            g = self.genes
             if (not life.doing.free or life.body.asleep or self.calling.is_set() or self._pending
-                    or life.body.capacity < 0.1 or not self.mind.available):
+                    or life.body.capacity < g["rest_below"] or not self.mind.available):
                 continue
             age = max(1.0, life.age_years)
-            meal = feeding.meal_due(life.clock.day_phase(), life.clock.days_lived(), self.last_meal)
-            if meal is not None and self.tutor is not None and getattr(self.tutor, "available", False):
-                self.feed(meal, age=age)
+            rng = random.Random()
+            if (self.tutor is not None and getattr(self.tutor, "available", False)
+                    and feeding.wants_food(life.body.hunger, g["appetite"], rng)):
+                self.feed(age=age)
                 continue
             if not getattr(self.mind, "full_train", False):
                 continue
-            rng = random.Random()
             today = [(t["prompt"], t["answer"]) for t in life.hippocampus.traces()]
+            # the more it heard today, the more it goes over it; a curious mind leans to lessons
+            p_today = len(today) / (len(today) + g["practice_today"])
+            p_lesson = life.dna.temperament.get("curiosity", 0.5)
 
             def sample():
-                r = rng.random()
-                if today and r < 0.15:
+                if today and rng.random() < p_today:
                     return rng.choice(today)       # going over what it heard today
-                if r < 0.5:
+                if rng.random() < p_lesson:
                     q, a = self.knowledge.sample(age)
                     # sometimes it overhears the whole exchange: that is how it learns to ask
-                    return feeding.overheard(q, a) if rng.random() < 0.2 else (q, a)
+                    return feeding.overheard(q, a) if rng.random() < g["overhear"] else (q, a)
                 return self.corpus.sample()
 
             topic = self.knowledge.sample(age)[0]
@@ -264,15 +278,20 @@ class EmberRuntime:
                     continue
                 n += 1
                 try:
-                    keen = 1.0 + self.chem.dopamine                  # a recent good question: it practises harder
-                    loss = self.mind.fit(sample, steps=4, lr=self.cfg.learn_lr * 0.5 * keen,
+                    loss = self.mind.fit(sample, steps=4, lr=self._lr(g["practice_lr"]),
                                          save=(n % 50 == 0), stop=self.calling)
                     if n % 50 == 0:
                         life._emit("practised", rounds=50, loss=round(loss, 4) if loss else None)
                 except Exception:
                     log.exception("idle learning failed")
 
-    def feed(self, meal: tuple[int, int] | None = None, age: float | None = None) -> "feeding.Meal | None":
+    def _lr(self, scale: float = 1.0) -> float:
+        """Plasticity right now: the gene, sharper after a good question (dopamine),
+        duller when tired."""
+        return (self.cfg.learn_lr * scale * self.genes["cortex_plasticity"] * (1.0 + self.chem.dopamine)
+                * max(self.life.body.capacity, self.genes["rest_below"]))
+
+    def feed(self, age: float | None = None) -> "feeding.Meal | None":
         """One meal: Ember asks its own question and learns from the parent's answer.
         The concept it asks about is the one its weights are least sure of."""
         life = self.life
@@ -289,25 +308,28 @@ class EmberRuntime:
                     self.last_question = q
                     life.doing.note(q)
 
-                m = feeding.feed(self.mind, self.tutor, candidates, age, rng, lr=self.cfg.learn_lr,
-                                 on_question=asked, stop=self.calling)
+                # a hungrier Ember eats more: more training steps on the answer
+                steps = max(1, round(self.cfg.learn_epochs * (1.0 + life.body.hunger)))
+                m = feeding.feed(self.mind, self.tutor, candidates, age, rng, lr=self._lr(),
+                                 train_steps=steps, on_question=asked, stop=self.calling,
+                                 margin=self.genes["reward_margin"])
             except Exception:
                 log.exception("feeding failed")
-        if meal is not None and not self.calling.is_set():
-            self.last_meal = meal              # a meal cut short by a message is eaten later
         if m is not None:
             self.last_question = m.question
             if m.answer:
                 # already pressed into the weights; the trace is slept on tonight
                 ids = life.hippocampus.add([Lesson("teaching", m.question, m.answer, 0.6)])
                 life.hippocampus.mark_trained(ids)
-            dopamine = None
-            if m.after is not None and m.before > 0 and m.after < m.before:
-                # dopamine: how much less surprised the answer left it
-                dopamine = self.chem.pulse("dopamine", min(1.0, 3.0 * (m.before - m.after) / m.before))
+            gain = 0.0
+            if m.after is not None and m.before > 0:
+                gain = max(0.0, (m.before - m.after) / m.before)    # how much less unsure it got
+            if m.answer:
+                life.body.eat(self.genes["satiety"])
+            self.feel(taste=1.0 if m.answer else 0.0, learning=gain)
             life._emit("fed", question=m.question, answer=m.answer, before=round(m.before, 3),
                        after=None if m.after is None else round(m.after, 3), rewarded=m.rewarded,
-                       dopamine=None if dopamine is None else round(dopamine, 3))
+                       dopamine=round(self.chem.dopamine, 3), hunger=round(life.body.hunger, 3))
         with self.lock:
             self._save_state()
         return m
@@ -343,15 +365,39 @@ class EmberRuntime:
         self._train_thread.start()
         return False
 
+    def brain(self) -> "growth.Brain | None":
+        """The record of its brain's shape, for a brain that can grow (the newborn)."""
+        if self._brain is None and growth.supports(self.mind):
+            self._brain = growth.Brain(self.mind, self.genes)
+            self._brain.load()
+            self._brain.attach()
+        return self._brain
+
     def _dream(self, traces: list[dict]) -> None:
-        """The night: the day's traces go into the weights, mixed with replay the
-        weights make up themselves, so old knowledge is not washed out."""
-        replay = self._replay(min(24, 2 * len(traces) + 4))
+        """The night: measure how crowded the brain is and grow it if it must, then
+        train the day's traces in, mixed with replay the weights make up themselves,
+        so old knowledge is not washed out."""
+        replay = self._replay(min(24, round(self.genes["replay_ratio"] * len(traces)) + len(SELF_PROBES)))
+        self.senses.sleep()                    # the sense wiring drifts back toward the innate
         if self.calling.is_set():
             self._dreamt_night = -1            # woken before it could dream: next night
             return
+        brain = self.brain()
+        if brain is not None:
+            try:
+                ev = brain.night([(t["prompt"], t["answer"]) for t in traces],
+                                 [(r["prompt"], r["answer"]) for r in replay], stop=self.calling)
+                self.life._emit("brain", **{k: v for k, v in ev.items() if k != "at"})
+            except Exception:
+                log.exception("growth failed")
         if not self._train(traces + replay, self.cfg.learn_epochs, stop=self.calling, consolidate=True):
             self._dreamt_night = -1
+            return
+        if brain is not None:
+            try:
+                brain.landed = brain.landed_for(traces)      # where each new thing landed (RAM only)
+            except Exception:
+                log.exception("could not trace where lessons landed")
 
     def _replay(self, n: int) -> list[dict]:
         """Generative replay (pseudo-rehearsal): Ember asks itself questions (who it
@@ -427,8 +473,8 @@ class EmberRuntime:
         if not lessons:
             return True
         with self.life.doing.doing(LEARNING) as ok:
-            if ok and not self.calling.is_set() and self._train(lessons, self.cfg.learn_epochs * 2,
-                                                                stop=self.calling):
+            epochs = max(1, round(self.cfg.learn_epochs * self.genes["imprint"]))
+            if ok and not self.calling.is_set() and self._train(lessons, epochs, stop=self.calling):
                 return True
         self._pending = sorted(set(self._pending) | set(trace_ids))
         return False
@@ -464,16 +510,9 @@ class EmberRuntime:
             facts = [i for i, l in zip(ids, u.lessons) if l.kind == "fact"]
             if u.name:
                 self.name = u.name
-            if facts:
-                self.joy = self._joy_now() + (0.5 if u.name else 0.15)
-                self.joy_at = time.time()
-            if u.tone is not None:
-                if u.tone < -0.1:
-                    level = self.chem.pulse("unease", min(1.0, -u.tone * 0.6))
-                    self.life._emit("uneasy", source="tone", tone=round(u.tone, 2), level=round(level, 3))
-                elif u.tone > 0.1:
-                    self.chem.levels["unease"] *= 1.0 - 0.5 * u.tone      # kindness settles it
             self._save_state()
+        if u.tone is not None:
+            self.feel(harsh=max(0.0, -u.tone), kind=max(0.0, u.tone))
             self.life._emit("understood", question=u.is_question, facts=len(u.facts),
                             lessons=len(ids), name=u.name)
         if facts and self.mind.available:
@@ -521,7 +560,12 @@ class EmberRuntime:
         with self._callers_lock:
             self._callers += 1
             self.calling.set()
-        self.chem.pulse("octopamine", 0.35)    # a touch: it wakes up and stays up for a while
+        # a touch: how much it rouses Ember is up to its senses and its body right now
+        # "words" is relative to how much it usually hears: the sense organ adapts too
+        usual = self._usual_len or float(len(text))
+        self.feel(touch=1.0, words=len(text) / (len(text) + usual))
+        a = self.genes["surprise_adapt"]
+        self._usual_len = (1.0 - a) * usual + a * len(text)
         self.interrupt()                       # a new message cuts the answer it was giving
         return self._converse(text)
 
@@ -554,12 +598,12 @@ class EmberRuntime:
                     time.sleep(0.05)
                 with self.lock:
                     stop = self._stop = threading.Event()
-                    life.body.add_pressure(0.003)      # every prompt costs a little adenosine
-                    self.joy = self._joy_now() + 0.05
-                    self.joy_at = self.last_contact = time.time()
+                    g = self.genes
+                    life.body.add_pressure(g["effort_message"])   # every prompt costs a little adenosine
+                    self.last_contact = time.time()
                     self._save_state()
-                    temperature = (0.6 + 0.5 * life.body.stress + 0.15 * self.chem.octopamine
-                                   + 0.2 * self.chem.unease)
+                    temperature = (g["temp_base"] + g["temp_stress"] * life.body.stress
+                                   + g["temp_arousal"] * self.chem.octopamine + g["temp_unease"] * self.chem.unease)
                     life._emit("heard", chars=len(text))
                 hang_up()
                 self._feel_surprise(text)
@@ -568,6 +612,9 @@ class EmberRuntime:
                 full = ""
                 model = getattr(self.mind, "model", None)
                 self.watch.on = model is not None and self.watch.attach(model)
+                brain = self.brain()
+                if brain is not None:
+                    brain.capture(True)
                 try:
                     for piece in self.mind.generate(text, stop, temperature, self.cfg.max_new_tokens):
                         full += piece
@@ -580,6 +627,8 @@ class EmberRuntime:
                             self.last_answer = answer
                 finally:
                     self.watch.on = False
+                    if self._brain is not None:
+                        self._brain.capture(False)
                     self.life.doing.leave(THINKING)
                     self.life._emit("answered", thought=self.last_thought, answer=self.last_answer,
                                     interrupted=bool(getattr(stop, "by_user", False)))
@@ -608,11 +657,10 @@ class EmberRuntime:
             return
         self.last_surprise = s
         base = self._surprise_base
-        if base is not None and s > base * 1.15:
-            level = self.chem.pulse("unease", min(1.0, 1.5 * (s - base) / max(base, 1e-3)))
-            self.life._emit("uneasy", source="surprise", surprise=round(s, 3), usual=round(base, 3),
-                            level=round(level, 3))
-        self._surprise_base = s if base is None else 0.9 * base + 0.1 * s
+        if base is not None and base > 0:
+            self.feel(novelty=max(0.0, (s - base) / base))
+        a = self.genes["surprise_adapt"]
+        self._surprise_base = s if base is None else (1.0 - a) * base + a * s
 
     def _after_answer(self, text: str) -> bool:
         """Hand the message to the tutor. Returns True if it is read in the background."""
@@ -646,10 +694,11 @@ class EmberRuntime:
             clock = self.life.clock
             days_since = (time.time() - self.last_contact) * clock.days_per_second()
             chem = self.chem.snapshot()
-            m = mood(stress=min(1.0, s["stress"] + 0.5 * chem["unease"]), sleep_pressure=s["sleep_pressure"],
-                     time_pressure=clock.time_pressure(), lonely=loneliness(days_since),
-                     joy=self._joy_now() + 0.5 * chem["dopamine"], asleep=s["asleep"],
-                     curiosity=self.life.dna.temperament.get("curiosity", 0.5))
+            m = mood(stress=min(1.0, s["stress"] + chem["unease"]), sleep_pressure=s["sleep_pressure"],
+                     time_pressure=clock.time_pressure(), lonely=loneliness(days_since, self.genes),
+                     joy=chem["dopamine"], asleep=s["asleep"],
+                     curiosity=self.life.dna.temperament.get("curiosity", 0.5), genes=self.genes,
+                     capacity=s["capacity"])
             status = s["activity"]
             if self.listening and status != THINKING:
                 status = "listening"
@@ -679,6 +728,8 @@ class EmberRuntime:
                 "listening": self.listening,
                 "chemicals": [{"key": k, "label": CHEM_TR[k], "level": v} for k, v in chem.items()],
                 "surprise": None if self.last_surprise is None else round(self.last_surprise, 3),
+                "senses": self.senses.snapshot(),
+                "brain_version": (self._brain.record or {}).get("version") if self._brain else None,
                 "genome_hues": [round(x, 4) for x in self.life.dna.genome[:3]],
                 "temperament": self.life.dna.temperament,
                 "mind": {"available": self.mind.available, "error": getattr(self.mind, "error", None)},
@@ -752,6 +803,11 @@ def create_app(cfg: Config | None = None, mind_factory: Callable | None = None,
     @app.get("/api/mind/concepts")
     def concepts():
         return rt.concept_map()
+
+    @app.get("/api/mind/neurons")
+    def neurons():
+        b = rt.brain()
+        return b.snapshot() if b is not None else {"available": False}
 
     @app.get("/api/mind/layers")
     def layers():

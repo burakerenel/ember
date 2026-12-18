@@ -51,8 +51,7 @@ TRANSITIONS: dict[str, tuple[str, ...]] = {
     SLEEPING: (AWAKE,),
 }
 
-# how hard each state works the body (feeds sleep pressure and capacity)
-WORKLOAD = {AWAKE: 0.4, THINKING: 0.5, PRACTISING: 0.6, FEEDING: 0.6, LEARNING: 1.0}
+# how hard each state works the body is a gene: work_<state> in genes.py
 
 
 class Activity:

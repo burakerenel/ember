@@ -1,16 +1,19 @@
 """Feeding: Ember asks its own questions.
 
 A fruit fly does not wait to be fed; it goes looking for food. Ember's version
-of that is asking. Three times a day on its inner clock (breakfast, lunch,
-dinner) it goes over what it knows, asks one question and learns from the
-answer. Nothing in this is a fixed question list, a template or a prompt
+of that is asking. Hunger is a drive in its body (``Body.hunger``): it builds
+with time and effort, slower in sleep, at a rate that is a gene. The hungrier it
+is, the likelier it goes looking (``wants_food``); a question that gets an answer
+fills it. When it eats, it goes over what it knows, asks one question and learns
+from the answer. Nothing in this is a fixed question list, a template or a prompt
 written for it:
 
-1. **Where it is least sure.** It scores a handful of things it has learned
-   (facts about itself, its age's lessons) by its own surprise: the language
+1. **Where it is least sure.** It scores a handful of things (today's short-term
+   traces, its age's lessons) by its own surprise: the language
    model's loss on the answer. The one with the highest loss is the concept it
    is hungry for.
-2. **Its own question, in its own words.** It takes one word from that concept
+2. **Its own question, in its own words.** It takes the word of that concept it
+   is least sure of (again its own surprise, no word list)
    and lets its own weights continue it as a question, the way it has heard
    questions being asked. The form comes from imitation: in its lessons it
    also overhears whole exchanges (``overheard``), so it learns the asking side
@@ -31,8 +34,7 @@ import random
 import re
 from dataclasses import dataclass
 
-MEALS = (8.0, 13.0, 19.0)          # inner-clock hours: breakfast, lunch, dinner
-STOP = {"User", "Assistant", "Düşünce", "Cevap", "Benim", "Senin", "nedir", "kaç", "eder", "What", "This"}
+FORMAT = ("User", "Assistant")     # the turn labels of the prompt format, not words it hears
 
 
 def overheard(question: str, answer: str) -> tuple[str, str]:
@@ -40,12 +42,25 @@ def overheard(question: str, answer: str) -> tuple[str, str]:
     return "", f"User: {question}\nAssistant: {answer}"
 
 
-def seed_word(question: str, answer: str, rng: random.Random) -> str:
-    words = [w for w in re.findall(r"[^\W\d_]+", f"{question} {answer}") if len(w) >= 4 and w not in STOP]
+def seed_word(question: str, answer: str, rng: random.Random, mind=None) -> str:
+    """The word of the concept Ember's own weights are least sure of. No word list:
+    every word of the concept is scored by the model's surprise at it."""
+    words = [w for w in dict.fromkeys(re.findall(r"[^\W\d_]+", f"{question} {answer}")) if w not in FORMAT]
     if not words:
-        words = re.findall(r"[^\W\d_]+", question) or ["Bu"]
-    named = [w for w in words if w[0].isupper()]
-    return rng.choice(named if named and rng.random() < 0.6 else words)
+        return "Bu"
+    fn = getattr(mind, "surprise", None)
+    if fn is not None and getattr(mind, "available", False):
+        scored = []
+        for w in words:
+            try:
+                s = fn("User:", f" {w}")
+            except Exception:
+                s = None
+            if s is not None:
+                scored.append((s, w))
+        if scored:
+            return max(scored)[1]
+    return rng.choice(words)
 
 
 def clean_question(seed: str, continuation: str) -> str:
@@ -59,16 +74,9 @@ def clean_question(seed: str, continuation: str) -> str:
     return text.strip()
 
 
-def meal_due(day_phase: float, days_lived: float, last: tuple[int, int] | None) -> tuple[int, int] | None:
-    """The meal Ember is hungry for now, or None. ``last`` is (day, meal) of the last one."""
-    hour, day = day_phase * 24, int(days_lived + 7 / 24)
-    due = None
-    for i, h in enumerate(MEALS):
-        if h <= hour < h + 3:
-            due = (day, i)
-    if due is None or (last is not None and tuple(last) >= due):
-        return None
-    return due
+def wants_food(hunger: float, appetite: float, rng: random.Random) -> bool:
+    """Hunger is a drive, not a clock: the hungrier, the likelier it goes looking."""
+    return rng.random() < max(0.0, min(1.0, hunger)) ** appetite
 
 
 @dataclass
@@ -83,7 +91,8 @@ class Meal:
 
 
 def feed(mind, tutor, candidates: list[tuple[str, str]], age: float, rng: random.Random,
-         train_steps: int = 8, lr: float = 1e-3, on_question=None, stop=None) -> Meal | None:
+         train_steps: int = 8, lr: float = 1e-3, on_question=None, stop=None,
+         margin: float = 0.03) -> Meal | None:
     """One meal: choose, ask, hear the answer, learn, measure. Returns what happened.
 
     ``stop`` is the turning reflex: once it is set (someone wrote to Ember) the meal
@@ -98,7 +107,7 @@ def feed(mind, tutor, candidates: list[tuple[str, str]], age: float, rng: random
     if not scored:
         return None
     before, concept = max(scored, key=lambda s: s[0])
-    seed = seed_word(*concept, rng)
+    seed = seed_word(*concept, rng, mind)
     question = clean_question(seed, mind.continue_text(f"User: {seed}", max_new_tokens=24))
     if len(question) < 2:
         question = seed + "?"
@@ -116,7 +125,7 @@ def feed(mind, tutor, candidates: list[tuple[str, str]], age: float, rng: random
     else:
         mind.learn([lesson[0]], epochs=1, lr=lr)
     after = mind.loss(*concept)
-    rewarded = after is not None and after < before * 0.97
+    rewarded = after is not None and after < before * (1.0 - margin)
     if rewarded and getattr(mind, "full_train", False) and not called():
         # a good question: reinforce asking it
         mind.fit(lambda: ("", f"User: {question}"), steps=2, lr=lr, save=True)

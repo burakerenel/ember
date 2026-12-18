@@ -348,12 +348,53 @@ def test_mind_endpoints_without_a_real_model(client):
 def test_chemistry_dials_rise_and_fade_slowly():
     from ember.chemistry import Chemistry
     c = Chemistry(at=1000.0)
+    half = c.half_life["octopamine"]                  # a gene, not a constant
     c.pulse("octopamine", 0.5, now=1000.0)
     assert abs(c.octopamine - 0.5) < 1e-9
-    c.decay(1090.0)                                   # one half-life later
+    c.decay(1000.0 + half)                            # one half-life later
     assert abs(c.octopamine - 0.25) < 1e-6
-    c.pulse("dopamine", 2.0, now=1090.0)              # saturates at 1
+    c.pulse("dopamine", 2.0, now=1000.0 + half)       # saturates at 1
     assert c.dopamine == 1.0 and c.unease == 0.0
+    c.pulse("dopamine", -0.5, now=1000.0 + half)      # inhibition damps it
+    assert abs(c.dopamine - 0.5) < 1e-6
+
+
+def test_senses_habituate_sensitise_and_learn():
+    from ember.body import Body
+    from ember.chemistry import Chemistry
+    from ember.genes import midpoint
+    from ember.senses import Senses
+    g = midpoint()
+    s, body = Senses(g), Body(genes=g)
+    first = s.feel({"touch": 1.0}, body, Chemistry(genes=g), now=0.0)["octopamine"]
+    second = s.feel({"touch": 1.0}, body, Chemistry(genes=g), now=1.0)["octopamine"]
+    assert 0 < second < first                          # habituation: the same touch again counts less
+    later = s.feel({"touch": 1.0}, body, Chemistry(genes=g), now=5000.0)["octopamine"]
+    assert later > second                              # and it recovers with time
+    tired = Body(genes=g, fatigue=0.9)
+    fresh_s, tired_s = Senses(g), Senses(g)
+    assert (tired_s.feel({"touch": 1.0}, tired, Chemistry(genes=g), now=0.0)["octopamine"]
+            < fresh_s.feel({"touch": 1.0}, body, Chemistry(genes=g), now=0.0)["octopamine"])   # body state
+    s2 = Senses(g)
+    w0 = s2.W["unease"]["touch"]
+    for t in range(6):                                 # every touch is followed by a harsh tone
+        s2.feel({"touch": 1.0}, body, Chemistry(genes=g), now=1000.0 * t)
+        s2.feel({"harsh": 1.0}, body, Chemistry(genes=g), now=1000.0 * t + 5)
+    assert s2.W["unease"]["touch"] > w0                # a touch alone now makes it a little uneasy
+    assert s2.sensitised > 0
+    before = s2.W["unease"]["touch"]
+    s2.sleep()                                         # a night: drifts back toward the innate wiring
+    assert abs(s2.W["unease"]["touch"] - w0) < abs(before - w0)
+
+
+def test_genes_are_inherited_with_mutation():
+    from ember.dna import DNA
+    a, b = DNA.birth("dev"), DNA.birth("dev")
+    kids = [DNA.combine(a, b) for _ in range(20)]
+    for k in ("bpm_rest", "w_touch_octopamine", "half_unease", "hunger_rate"):
+        assert all(kid.genes[k] in (a.genes[k], b.genes[k]) or abs(kid.genes[k] - a.genes[k]) > 0
+                   for kid in kids)
+    assert any(any(kid.genes[k] not in (a.genes[k], b.genes[k]) for k in kid.genes) for kid in kids)
 
 
 def test_a_message_is_a_touch_and_a_harsh_tone_makes_it_uneasy(client):
@@ -362,6 +403,6 @@ def test_a_message_is_a_touch_and_a_harsh_tone_makes_it_uneasy(client):
     _events(client.post("/api/prompt", json={"text": "Merhaba"}))
     st = client.get("/api/state").json()
     levels = {c["key"]: c["level"] for c in st["chemicals"]}
-    assert levels["octopamine"] > 0.3                 # touched
+    assert levels["octopamine"] > 0.15                # touched (how much is up to its genes and body)
     rt.digest("Yanlış söyledin.")
     assert rt.chem.unease > 0.4                        # the parent read the tone, no keyword rules

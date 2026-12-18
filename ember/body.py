@@ -13,7 +13,7 @@ Process C  the inner clock, a circadian wave that turns by itself once per
 
 Ember falls asleep when S climbs above the upper threshold and wakes when S has
 drained below the lower one. The constants are Borbely's (S rises over ~18 h,
-drains over ~4 h), so the two curves lock onto the inner clock the way they do
+drains over ~4 h; each individual's own values are genes near those), so the two curves lock onto the inner clock the way they do
 in people: bedtime lands around 22:00-01:00 and waking around 06:30-08:00. A
 hard day (practising, being taught, a busy host) brings bedtime forward and the
 next morning a bit earlier; a lazy day pushes both later. Between late morning
@@ -28,6 +28,8 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass, field
+
+from .genes import midpoint
 
 try:  # psutil is optional; we fall back to /proc and os.getloadavg
     import psutil  # type: ignore
@@ -56,20 +58,17 @@ def read_vitals() -> dict:
 
 @dataclass
 class Body:
-    base_bpm: float = 60.0
-    sleep_threshold: float = 0.60    # mean upper threshold H+
-    wake_threshold: float = 0.17     # mean lower threshold H-
+    """The body. Every rate and threshold in it is a gene (``genes.py``); the fields
+    below are its state at this moment."""
+    genes: dict = field(default_factory=midpoint)
     resilience: float = 0.5          # from temperament: how fast pressure builds
     fatigue: float = 0.0             # Process S, 0 = fresh, 1 = exhausted
-    stress: float = 0.0              # 0..1, raised by failures, surprise, time pressure
+    stress: float = 0.0              # 0..1, raised by surprise, time pressure, being woken
     arousal: float = 0.0             # octopamine: up after a touch, fades slowly
     unease: float = 0.0              # the unease dial: a contrary input or a surprise
+    hunger: float = 0.0              # 0 fed .. 1 starving; builds with time and effort
     asleep: bool = False
     circadian: float = 0.0           # Process C, -1 (pre-dawn) .. 1 (afternoon)
-    circadian_amp: float = 0.13
-    tau_rise: float = 0.75           # Ember days (~18 h): how slowly S builds up while awake
-    tau_fall: float = 0.19           # Ember days (~4.5 h): how fast S drains while asleep
-    exhausted: float = 0.95          # above this, sleep comes even in the afternoon
     last_vitals: dict = field(default_factory=dict)
 
     @property
@@ -78,8 +77,9 @@ class Body:
 
     def thresholds(self, circadian: float | None = None) -> tuple[float, float]:
         c = self.circadian if circadian is None else circadian
-        return (self.sleep_threshold + self.circadian_amp * c,
-                self.wake_threshold + self.circadian_amp * c)
+        g = self.genes
+        return (g["sleep_threshold"] + g["circadian_amp"] * c,
+                g["wake_threshold"] + g["circadian_amp"] * c)
 
     @property
     def capacity(self) -> float:
@@ -89,10 +89,11 @@ class Body:
 
     @property
     def bpm(self) -> float:
+        g = self.genes
         if self.asleep:
-            return self.base_bpm * 0.6
-        return self.base_bpm * (1.0 + 0.8 * self.stress + 0.3 * self.fatigue + 0.35 * self.arousal
-                                + 0.3 * self.unease)
+            return g["bpm_rest"] * g["heart_asleep"]
+        return g["bpm_rest"] * (1.0 + g["heart_stress"] * self.stress + g["heart_fatigue"] * self.fatigue
+                                + g["heart_arousal"] * self.arousal + g["heart_unease"] * self.unease)
 
     @property
     def beat_interval(self) -> float:
@@ -111,6 +112,7 @@ class Body:
         default one day per real minute). ``hold_sleep`` keeps Ember asleep (used
         for a nap that has not finished its sleep work yet).
         """
+        g = self.genes
         vitals = vitals if vitals is not None else read_vitals()
         self.last_vitals = vitals
         if circadian is not None:
@@ -119,19 +121,23 @@ class Body:
         host = [v for v in vitals.values() if v is not None]
         host_strain = sum(host) / len(host) if host else 0.0
 
+        effort = self.effort(workload, host_strain)
         if self.asleep:
-            self.fatigue *= math.exp(-days / self.tau_fall)
-            self.stress *= math.exp(-days / 0.1)
+            self.fatigue *= math.exp(-days / g["tau_fall"])
+            self.stress *= math.exp(-days / g["stress_recovery_asleep"])
+            burn = g["sleep_metabolism"]
         else:
-            self.fatigue += (1.0 - self.fatigue) * (1.0 - math.exp(-days * self.effort(workload, host_strain)
-                                                                    / self.tau_rise))
-            self.stress *= math.exp(-days / 0.25)
+            self.fatigue += (1.0 - self.fatigue) * (1.0 - math.exp(-days * effort / g["tau_rise"]))
+            self.stress *= math.exp(-days / g["stress_recovery_awake"])
+            burn = effort
+        # hunger: the longer and harder it lives, the emptier it gets
+        self.hunger += (1.0 - self.hunger) * (1.0 - math.exp(-days * g["hunger_rate"] * burn))
 
         hi, lo = self.thresholds()
-        wake_zone = self.circadian > 0.13          # about 10:30-21:30 on the inner clock
-        roused = self.arousal > 0.5                # just touched: it stays up a while
+        wake_zone = self.circadian > g["wake_zone"]       # late morning to evening on the inner clock
+        roused = self.arousal > g["arousal_hold"]         # just touched: it stays up a while
         if (not self.asleep and self.fatigue >= hi
-                and ((not wake_zone and not roused) or self.fatigue >= self.exhausted)):
+                and ((not wake_zone and not roused) or self.fatigue >= g["exhaustion"])):
             self.asleep = True
             return "sleep"
         if self.asleep and self.fatigue <= lo and not hold_sleep:
@@ -140,16 +146,15 @@ class Body:
         return None
 
     def effort(self, workload: float = 0.0, host_strain: float = 0.0) -> float:
-        """How fast sleep pressure builds right now (1.0 = an ordinary day)."""
-        e = 0.65 + 0.3 * workload + 0.2 * host_strain + 0.4 * (0.5 - self.resilience)
-        return max(0.6, min(1.4, e))
+        """How fast sleep pressure builds right now (about 1.0 on an ordinary day)."""
+        g = self.genes
+        e = (g["effort_base"] + g["effort_work"] * workload + g["effort_host"] * host_strain
+             + g["effort_resilience"] * (0.5 - self.resilience))
+        return max(1e-3, e)
 
-    def feel(self, outcome: float) -> None:
-        """React to an outcome in -1..1: failures raise stress, successes calm it."""
-        if outcome < 0:
-            self.stress = min(1.0, self.stress + 0.2 * -outcome)
-        else:
-            self.stress = max(0.0, self.stress - 0.1 * outcome)
+    def eat(self, amount: float) -> None:
+        """A meal: hunger falls by ``amount`` of what is left."""
+        self.hunger = max(0.0, self.hunger * (1.0 - max(0.0, min(1.0, amount))))
 
 
 def circadian_at(day_phase: float, peak: float = 16 / 24) -> float:

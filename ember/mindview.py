@@ -23,20 +23,13 @@ import threading
 import time
 from collections import Counter
 
-STOP = {
-    "user", "assistant", "düşünce", "cevap", "benim", "senin", "bir", "bu", "şu", "ve", "ile", "için",
-    "the", "and", "you", "what", "this", "that", "are", "is", "nedir", "kaç", "eder", "ne", "mi", "mı",
-    "değil", "var", "yok", "çok", "daha", "gibi", "ama", "olur", "oldu", "olan", "how", "old",
-    "misin", "mısın", "musun", "müsün", "bizi", "bize", "onu", "ona", "sen", "ben", "biz", "siz", "her",
-    "kimdir", "nedir", "neden", "nasıl", "hangi", "can", "does", "with", "for", "your", "its",
-}
 WORD = re.compile(r"[^\W\d_]{3,}")
 
 
 def known_words(texts: list[str], limit: int = 120) -> list[str]:
-    """The words Ember meets most often, lower case, without little function words."""
+    """The words in ``texts``, most frequent first, lower case. No stop-word list."""
     counts = Counter(w.lower() for t in texts for w in WORD.findall(t))
-    return [w for w, _ in counts.most_common(limit * 2) if w not in STOP][:limit]
+    return [w for w, _ in counts.most_common(limit)]
 
 
 OPENINGS = ("User:", "Assistant:", "User: Senin adın ne?\nAssistant:", "User: Bu ne?\nAssistant:",
@@ -73,7 +66,7 @@ def expected_words(mind, limit: int = 120, openings=OPENINGS, top: int = 400, ti
                     if not piece.startswith(" "):
                         continue                   # the middle of a word
                     w = piece.strip().lower()
-                    if WORD.fullmatch(w) and w not in STOP and v > best.get(w, 0.0):
+                    if WORD.fullmatch(w) and v > best.get(w, 0.0):
                         best[w] = v
     finally:
         mind.lock.release()

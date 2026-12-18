@@ -9,23 +9,29 @@ seconds), and while it is up it colours what Ember does.
                   own surprise at a meal). Keeps it keen: it practises harder and feels glad.
 * **octopamine**  rises when someone touches it, that is, writes to it. Arousal: a
                   faster heart, livelier answers, and it holds sleep off for a while.
-* **unease**      a contrary or bad input. The dial and its effects are here (stress,
-                  shakier answers); what raises it is still to be decided.
+* **unease**      a harsh word from its parent, or something far less expected than
+                  usual. Raises stress, shakier answers.
 
-The machinery is innate (this code). What Ember learns is what to do while a dial is up.
+How long each dial lingers is a gene (``half_*`` in genes.py). What pushes a dial,
+and how hard, is not decided here: every input goes through the sense layer in
+``senses.py``, whose wiring is inherited and then shaped by experience, and whose
+response depends on the body's state at that moment.
 """
 from __future__ import annotations
 
 import math
 import time
 
-HALF_LIFE = {"dopamine": 180.0, "octopamine": 90.0, "unease": 300.0}   # real seconds
+DIALS = ("dopamine", "octopamine", "unease")
 LABELS_TR = {"dopamine": "dopamin", "octopamine": "oktopamin", "unease": "tedirginlik"}
 
 
 class Chemistry:
-    def __init__(self, levels: dict | None = None, at: float | None = None):
-        self.levels = {k: 0.0 for k in HALF_LIFE}
+    def __init__(self, levels: dict | None = None, at: float | None = None, genes: dict | None = None):
+        from .genes import midpoint
+        g = genes or midpoint()
+        self.half_life = {k: g[f"half_{k}"] for k in DIALS}     # real seconds
+        self.levels = {k: 0.0 for k in DIALS}
         for k, v in (levels or {}).items():
             if k in self.levels:
                 self.levels[k] = max(0.0, min(1.0, float(v)))
@@ -36,14 +42,16 @@ class Chemistry:
         now = time.time() if now is None else now
         dt = max(0.0, now - self.at)
         self.at = now
-        for k, half in HALF_LIFE.items():
+        for k, half in self.half_life.items():
             self.levels[k] *= math.exp(-dt * math.log(2) / half)
 
     def pulse(self, name: str, amount: float, now: float | None = None) -> float:
-        """Push a dial up by ``amount`` (it saturates toward 1). Returns the new level."""
+        """Push a dial by ``amount``: up toward 1 (the higher it is, the less it rises),
+        or, if negative, damped toward 0. Returns the new level."""
         self.decay(now)
         x = self.levels[name]
-        self.levels[name] = x + (1.0 - x) * max(0.0, min(1.0, amount))
+        a = max(-1.0, min(1.0, amount))
+        self.levels[name] = x + (1.0 - x) * a if a >= 0 else x * (1.0 + a)
         return self.levels[name]
 
     def __getattr__(self, name: str) -> float:

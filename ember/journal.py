@@ -53,11 +53,18 @@ def line(ev: dict, clock: str = "") -> str | None:
         if ev.get("question") and not ev.get("facts"):
             return f"{at}anladı: bu bir soruydu, öğrenecek bilgi yok"
         return f"{at}anladı: {ev.get('facts', 0)} bilgi, {ev.get('lessons', 0)} ders"
+    if k == "brain":
+        g = ev.get("grew") or {}
+        how = {"wider": "katmanlar genişledi", "deeper": "yeni bir katman doğdu",
+               "reborn": "budanan nöronlar yeniden doğdu"}.get(g.get("how"), "")
+        grew = f", büyüdü: {how}, {g.get('neurons')} nöron, artık V{ev.get('version')}" if g else ""
+        return (f"{at}beyin ölçüldü: doluluk {ev.get('crowding')} (kullanılan {ev.get('used')}, "
+                f"yenilik {ev.get('novelty')}), budanan {ev.get('pruned')}{grew}")
     if k == "uneasy":
-        if ev.get("source") == "tone":
-            return f"{at}tedirgin oldu: ebeveyn mesajın tonunu {ev.get('tone')} okudu, tedirginlik {ev.get('level')}"
-        return (f"{at}tedirgin oldu: beklemediği bir şey duydu, şaşkınlık {ev.get('surprise')} "
-                f"(alışık olduğu {ev.get('usual')}), tedirginlik {ev.get('level')}")
+        names = {"touch": "dokunuş", "words": "söz", "taste": "tat", "learning": "öğrenme",
+                 "novelty": "beklenmedik", "harsh": "sert ton", "kind": "nazik ton"}
+        f = ", ".join(f"{names.get(k, k)} {v}" for k, v in (ev.get("features") or {}).items() if v)
+        return f"{at}tedirgin oldu ({f}), tedirginlik {ev.get('level')}"
     if k == "paused":
         return f"{at}bir mesaj geldi: öğrenmeyi o adımın sonunda durdurdu, kaydetti, mesaja dönüyor"
     if k == "learned":
