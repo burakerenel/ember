@@ -42,12 +42,6 @@ class Config:
     wake_threshold: float = 0.17
     circadian_amp: float = 0.13
 
-    # Sandbox command runner.
-    sandbox_dir: Path = Path(os.environ.get("EMBER_SANDBOX", "./ember_home/sandbox"))
-    command_timeout_s: float = 30.0
-    # Commands are only executed for real when this is true (always true inside Docker).
-    allow_exec: bool = os.environ.get("EMBER_ALLOW_EXEC", "0") == "1"
-
     # Memory pruning during sleep: memories below this importance that were
     # rarely recalled are forgotten.
     prune_below: float = 0.15
@@ -89,10 +83,8 @@ class Config:
 
     def ensure_dirs(self) -> None:
         self.home.mkdir(parents=True, exist_ok=True)
-        self.sandbox_dir.mkdir(parents=True, exist_ok=True)
 
     def to_json(self) -> str:
         d = asdict(self)
         d["home"] = str(self.home)
-        d["sandbox_dir"] = str(self.sandbox_dir)
         return json.dumps(d, indent=2)

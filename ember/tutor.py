@@ -176,7 +176,7 @@ class Tutor:
             self.tok = AutoTokenizer.from_pretrained(self.model_name)
             self.model = AutoModelForCausalLM.from_pretrained(self.model_name, dtype=torch.float32)
             self.model.eval()
-            log.info("tutor loaded: %s", self.model_name)
+            log.info("ebeveyn model yüklendi: %s", self.model_name)
         except Exception as e:  # no network, no transformers...: Ember learns plain text at night
             self.model = self.tok = None
             self.error = f"could not load tutor {self.model_name}: {e}"

@@ -7,12 +7,10 @@ from ember.config import Config
 from ember.dna import DNA
 from ember.memory import MemoryStore, importance
 from ember.nebula import render_face
-from ember.sandbox import Sandbox
 
 
 def make_cfg(tmp_path, **kw):
-    return Config(home=tmp_path / "home", sandbox_dir=tmp_path / "sandbox",
-                  seconds_per_year=kw.get("spy", 60.0), allow_exec=kw.get("exec", False),
+    return Config(home=tmp_path / "home", seconds_per_year=kw.get("spy", 60.0),
                   tutor_model="none")
 
 
@@ -52,30 +50,23 @@ def test_memory_write_recall_prune(tmp_path):
     assert m.count() == 1
 
 
-def test_sandbox_feedback(tmp_path):
-    sb = Sandbox(tmp_path, allow_exec=True)
-    assert sb.act("true", ["true"]).outcome == 1.0
-    assert sb.act("true").outcome == 0.0
-    assert sb.act("false").outcome == -1.0
-    assert sb.act("true", ["false"]).outcome == -1.0
-
-
 def test_life_loop_ticks(tmp_path):
     from ember.life import Life
-    life = Life(make_cfg(tmp_path, spy=0.2, exec=True))
+    life = Life(make_cfg(tmp_path, spy=0.2))
     vit = {"cpu": 0.5, "mem": 0.5, "temp": None}
     for _ in range(10):
         life.beat(dt=1.0, vitals=vit)
     time.sleep(0.25)
     snap = life.beat(dt=1.0, vitals=vit)          # crosses a birthday
-    assert snap["memories"] > 0
+    assert snap["activity"] in ("awake", "practising", "consolidating", "pruning", "sleeping")
+    assert not any(e["kind"] == "act" for e in life.events)   # it never runs commands
     assert any(e["kind"] == "birthday" for e in life.events)
     assert (tmp_path / "home" / "lineage.json").exists()
 
 
 def test_sleep_consolidates(tmp_path):
     from ember.life import Life
-    life = Life(make_cfg(tmp_path, spy=60.0 * 365, exec=True))   # one Ember day per minute
+    life = Life(make_cfg(tmp_path, spy=60.0 * 365))   # one Ember day per minute
     for _ in range(5):
         life.beat(dt=0.1, vitals={})
     life.body.fatigue = 1.0
@@ -93,10 +84,51 @@ def test_sleep_consolidates(tmp_path):
     assert phases.index("pruning") < phases.index("sleeping")
 
 
-def test_marriage_merges_instincts():
-    torch = pytest.importorskip("torch")
-    from ember.brain import Brain
-    a, b = Brain(1), Brain(2)
-    child = Brain.merge_instincts(a.net.head.lora_state(), b.net.head.lora_state(), 42)
-    assert child["A"].shape == a.net.head.A.shape
-    assert not torch.equal(child["A"], a.net.head.A)
+def test_practising_is_tiring_but_never_runs_commands(tmp_path):
+    from ember.life import Life
+    import ember
+    from pathlib import Path
+    pkg = Path(ember.__file__).parent
+    assert not (pkg / "sandbox.py").exists()
+    life = Life(make_cfg(tmp_path, spy=60.0 * 365))   # one Ember day per minute
+    life.body.fatigue = 0.3
+    life.beat(dt=1.0, vitals={})
+    idle = life.body.fatigue
+    life.practising = True
+    life.body.fatigue = 0.3
+    life.beat(dt=1.0, vitals={})
+    assert life.activity == "practising"
+    assert life.body.fatigue >= idle
+
+
+def test_journal_lines_are_readable():
+    from ember import journal
+    assert journal.line({"kind": "sleep", "fatigue": 0.61}, "22:10") == "[22:10] uykuya daldı, uyku baskısı 0.61"
+    assert "cevap: Babamın adı Hamza." in journal.line({"kind": "answered", "thought": "", "answer": "Babamın adı Hamza."})
+    assert journal.line({"kind": "unknown"}) is None
+
+
+def test_gateway_forwards_to_ember():
+    pytest.importorskip("httpx")
+    import httpx
+    from fastapi import FastAPI
+    from fastapi.responses import StreamingResponse
+    from fastapi.testclient import TestClient
+    from ember.gateway import create_gateway
+
+    ember = FastAPI()
+
+    @ember.get("/api/state")
+    def state(size: int = 0):
+        return {"ok": True, "size": size}
+
+    @ember.post("/api/prompt")
+    def prompt():
+        return StreamingResponse(iter(["data: {\"t\": \"a\"}\n\n", "data: {\"done\": true}\n\n"]),
+                                 media_type="text/event-stream")
+
+    gw = create_gateway("http://ember", transport=httpx.ASGITransport(app=ember))
+    c = TestClient(gw)
+    assert c.get("/api/state?size=3").json() == {"ok": True, "size": 3}
+    r = c.post("/api/prompt", json={"text": "hi"})
+    assert r.status_code == 200 and "done" in r.text

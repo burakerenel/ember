@@ -3,13 +3,13 @@
 Importance of a memory is a weighted mix of four signals:
 
 * surprise   - prediction error (how unexpected the outcome was)
-* outcome    - feedback from exit codes / verification (-1 bad, 0 neutral, +1 good)
+* outcome    - how it turned out (-1 bad, 0 neutral, +1 good)
 * repetition - how often the same thing has been seen or recalled
 * relevance  - how related it is to the current curriculum goal
 
-The brain itself has a fixed size; memories live here (and later in a RAG
-library) and only the distilled lessons are folded into the model as a small
-LoRA during sleep.
+The ``lessons`` table holds what Ember is taught (identity, facts, plain
+remarks) until they are trained into the language model's weights; most are
+pruned as text a few nights later, facts about who it is are kept and rehearsed.
 """
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-# Ember runs inside the container so its sandboxed commands never touch the host.
+# Ember runs inside a container and never touches the host.
 # CPU-first. For an NVIDIA GPU build with:  --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu121
 FROM python:3.12-slim
 
@@ -21,12 +21,10 @@ COPY ember ./ember
 COPY tests ./tests
 
 ENV EMBER_HOME=/data \
-    EMBER_SANDBOX=/data/sandbox \
-    EMBER_ALLOW_EXEC=1 \
     EMBER_MODE=dev \
     EMBER_SECONDS_PER_DAY=60 \
     HF_HOME=/data/hf \
-    EMBER_BASE_MODEL=HuggingFaceTB/SmolLM2-135M \
+    EMBER_BASE_MODEL=newborn \
     PYTHONUNBUFFERED=1
 
 RUN mkdir -p /data && chown ember:ember /data

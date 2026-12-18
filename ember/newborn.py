@@ -34,7 +34,7 @@ def build_newborn(path: Path, seed: int = 0, size: str = "tiny", vocab_size: int
     # every byte is in the alphabet, so any name or word can be written, even unheard ones
     tk.train_from_iterator(Corpus.vocabulary_text(), trainers.BpeTrainer(
         vocab_size=vocab_size, special_tokens=["<unk>", "<s>", "</s>"],
-        initial_alphabet=pre_tokenizers.ByteLevel.alphabet()))
+        initial_alphabet=pre_tokenizers.ByteLevel.alphabet(), show_progress=False))
     tok = PreTrainedTokenizerFast(tokenizer_object=tk, unk_token="<unk>", bos_token="<s>",
                                   eos_token="</s>", pad_token="</s>")
     dims = SIZES.get(size, SIZES["tiny"])

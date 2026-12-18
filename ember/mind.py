@@ -76,7 +76,7 @@ class Mind:
                 self.tok.pad_token = self.tok.eos_token
             self.model = AutoModelForCausalLM.from_pretrained(src, dtype=torch.float32).to(self.device)
             self.model.eval()
-            log.info("mind loaded from %s", src)
+            log.info("beyin yüklendi: %s", src)
         except Exception as e:  # no network, bad name...: Ember lives on without words
             self.model = self.tok = None
             self.error = f"could not load {self.base_model}: {e}"

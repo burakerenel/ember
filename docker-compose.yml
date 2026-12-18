@@ -1,6 +1,13 @@
 # docker compose up --build    then open http://localhost:3000
+#
+# Three containers:
+#   ember  Ember itself: life loop, sleep, language model, parent model. Its log is
+#          Ember's own journal (thinking, answers, learning, sleep, pruning):
+#            docker compose logs -f ember
+#   api    the HTTP layer: the web interface talks to it, it forwards to Ember.
+#          HTTP request logs stay here.
+#   web    the space interface (Next.js + Three.js) on http://localhost:3000
 services:
-  # The living individual: life loop, two-process sleep, language mind, web API.
   ember:
     build:
       context: .
@@ -19,25 +26,41 @@ services:
       EMBER_BASE_MODEL: newborn  # a brain born from zero; or a Hugging Face model, e.g. HuggingFaceTB/SmolLM2-135M
       EMBER_BRAIN_SIZE: tiny     # newborn size: tiny (~4M), small, medium
       EMBER_TUTOR_MODEL: Qwen/Qwen2.5-0.5B-Instruct  # the parent that reads your messages; "none" to turn off
-    ports:
-      - "127.0.0.1:8000:8000"    # API, local only
-    # Keep the sandbox contained: no host mounts, limited resources.
+    expose:
+      - "8000"                   # only the api container reaches it
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 6g                # the parent model needs about 2 GB on CPU
     cpus: 2
     restart: unless-stopped
 
-  # The space interface (Next.js + Three.js). Talks to the API above.
+  api:
+    build:
+      context: .
+      args:
+        WITH_LLM: "1"            # same image as ember
+    image: ember:latest
+    command: ["api"]
+    environment:
+      EMBER_MODEL_URL: http://ember:8000
+    ports:
+      - "127.0.0.1:8000:8000"    # API, local only
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    depends_on:
+      - ember
+    restart: unless-stopped
+
   web:
     build: ./web
     image: ember-web:latest
     environment:
-      EMBER_API_URL: http://ember:8000
+      EMBER_API_URL: http://api:8000
     ports:
       - "127.0.0.1:3000:3000"    # open http://localhost:3000
     depends_on:
-      - ember
+      - api
     restart: unless-stopped
 
   # Headless life loop only, no API (the v0.1 behaviour).

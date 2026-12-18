@@ -26,14 +26,13 @@ Her şey yerelde, Docker içinde, mütevazı donanımda çalışır (4 GB GPU, I
 | **Kalp atışı** | Döngünün saat sinyali. Stres altında hızlanır, uykuda yavaşlar. |
 | **Uyku baskısı** | İki süreçli uyku modelinin S süreci: çabayla (çalışma, ders, düşünme, yorgun makine) artan, uykuda boşalan bir sayaç. Kalan pay günün öğrenme bütçesidir. |
 | **Uyku** | S üst eşiği geçince uyur (pekiştir, buda, dinlen), alt eşiğin altına inince uyanır. İç saatin gündüzünde (yaklaşık 10:30–21:30) bitkin değilse uyanık kalır, yani normal bir insan gibi gece uyur: yorucu bir günden sonra erken, rahat bir günden sonra geç yatar, bazı sabahlar erken kalkar. |
-| **Bellek** | Uyanıkken anında harici bir depoya yazılır. Önem = sürpriz (tahmin hatası) + sonuç (çıkış kodları) + tekrar + hedefle ilgisi. |
-| **Rüyalar** | Uykuda önemli anılar küçük bir LoRA adaptörüne işlenir, az kullanılan önemsiz anılar budanır. |
+| **Bellek** | Öğretilen her şey uyanıkken anında harici bir depoya yazılır, sonra ağırlıklara işlenir; metni birkaç gece sonra budanır. |
+| **Rüyalar** | Uykuda günün dersleri, eskilerin tekrarıyla birlikte dil modeline işlenir; tutmaya değmeyen budanır. |
 | **Kütüphane** | Bilgi beynin dışında durur (RAG). Bilmediğinde açık kaynakları bir kitap gibi okur. |
-| **İlk beceri** | Bir terminal ajanı: sandbox içinde komut çalıştırır, çıkış kodlarından ve doğrulama komutlarından otomatik geri bildirim alır (Apache kur, sonra `curl` ile dene). |
 | **DNA** | Doğumda CPU zamanlama titreşimi ve doğum anından toplanan bir tohum. Mizacı ve görünüşü belirler. |
 | **İki mod** | `dev` tohumu kaydeder, bir yaşam tekrar oynatılabilir. `life` tohumu siler, her birey tekrarlanamaz olur. |
-| **Kalıtım** | Ölen birey LoRA'sını bir *içgüdü* olarak aktarır, anılarını asla. |
-| **Evlilik** | İki birey (iki ayrı makinede bile, P2P) LoRA ağırlıklarını tohuma dayalı mutasyonla birleştirebilir. |
+| **Kalıtım** (planlı) | Ölen birey ağırlıklarının öğrendiğini bir *içgüdü* olarak aktarır, anılarını asla. |
+| **Evlilik** (planlı) | İki birey (iki ayrı makinede bile, P2P) ağırlıklarını tohuma dayalı mutasyonla birleştirir. DNA çaprazlaması şimdiden çalışıyor. |
 | **Soy ağacı** | Bir aile ağacı dosyası: doğum zamanı, ebeveynler, kuşak. |
 | **Bebek duyuları** | Genç bireyler bulanık ve soluk görür. Görüş yaşla keskinleşir (yüzde de görülür). |
 | **Merak** | Mizacına göre kendine sorular sorabilir. |
@@ -41,6 +40,22 @@ Her şey yerelde, Docker içinde, mütevazı donanımda çalışır (4 GB GPU, I
 ## Bulutsu yüz
 
 Ember'i her açtığında yeni bir birey doğar ve GUI onun yüzünü gösterir: DNA'sından belirlenimci olarak çizilen bir bulutsu. Renkler, bulut şekli, göz aralığı, parıltı ve ifade genomdan ve mizaçtan gelir. Sosyal bir birey gülümser, temkinli biri düz bir çizgide kalır. Aynı DNA aynı yüzü, farklı DNA farklı yüzü verir. Yeni doğanın yüzü bulanık ve soluktur, büyüdükçe netleşir.
+
+## Model olarak meyve sineği
+
+Ember'in gündelik hayatı meyve sineği (*Drosophila melanogaster*) örnek alınarak kuruluyor. Beyni tamamen haritalandı (yaklaşık 140 bin nöron), gerçekten uyuyor (uykusuz bırakılan sinek sonra daha uzun uyur, tıpkı Ember'in uyku baskısı gibi) ve hayatı, yüz kadar küçük hareketten oluşan on kadar ana davranışa ayrılıyor. Her birinin Ember'de bir karşılığı var:
+
+| Meyve sineği | Ember | Durum |
+|---|---|---|
+| **Uyku** (uykusuzluktan sonra telafi) | uyku, pekiştirme ve budama; uyku baskısı ve iç saatle | çalışıyor |
+| **Konma** (dinlenme) | uyanık ve boşta, seni bekliyor | çalışıyor |
+| **Beslenme** | yeni bilgi almak: dersler, müfredat, yazdıkların | çalışıyor |
+| **İlişkisel öğrenme** (kokuyu ödül ya da cezayla eşleştirmek) | öğrenme: öğretilen ağırlıklara işlenir | çalışıyor |
+| **Temizlenme** | gereksizi silmek | kısmen (uykuda budama) |
+| **Yürüme ve uçma** | keşif: kendi başına yeni bir şey aramak | planlı |
+| **Koku ve ışık yönelimi** | ilginç bilgiye yönelmek | planlı |
+| **Kaçış** | kötü ya da şaşırtıcı girdiden uzaklaşmak | planlı |
+| **Kur yapma ve saldırganlık** | Ember'ler arası ilişkiler: evlilik, rekabet | planlı |
 
 ## Mimari
 
@@ -50,23 +65,23 @@ ember/
   dna.py         DNA, temperament, genome, crossover + mutation
   body.py        heartbeat, fatigue, sleep/wake
   memory.py      SQLite memory, importance, recall, pruning
-  sandbox.py     commands + exit-code / verification feedback
-  curriculum.py  stages per age (practice material, nothing gates)
+  curriculum.py  the stage of life for each age (nothing gates it)
   knowledge.py   age-appropriate lessons with reasoning; identity lessons
   corpus.py      simple Turkish/English sentences for the newborn brain
   newborn.py     a brain from zero: own tokenizer + tiny Llama
   tutor.py       the parent model: message -> lessons
   mind.py        the language model: streamed answers, training, save
   server.py      FastAPI: prompt, interrupt, state, sleep, birth
-  brain.py       PyTorch + LoRA, consolidation, instinct, marriage, SmolLM2-135M loader
+  gateway.py     the HTTP layer in front of it (api container)
+  journal.py     Ember's own log, one readable line per event
   lineage.py     family tree JSON
-  life.py        the life loop
+  life.py        the life loop: awake, practising, asleep
   nebula.py      DNA nebula face
   gui.py         Tkinter window
 ```
 
 
-Uyanıkken bir kalp atışı: mevcut aşamadan bir görev seç, sonucunu **tahmin et**, sandbox'ta **çalıştır**, **sürprizi** ölç, anıyı **yaz**, biraz **öğren**. Uykudayken bir kalp atışı: önemli anıları LoRA adaptörüne **işle**, gerisini **buda**.
+Uyanık ve yalnızken Ember **çalışır**: yaşının derslerinden, basit dilden ve kendisi hakkında bildiklerinden birkaç adımlık eğitimler, günün öğrenme bütçesi azalana kadar. Kendi kendine asla komut çalıştırmaz. Uykuda üç evre var: **pekiştir** (günün dersleri dil modeline), **buda** (tutmaya değmeyeni unut), **dinlen** (uyku baskısı boşalana kadar).
 
 ## Uzay arayüzü
 
@@ -88,15 +103,29 @@ Uyanıkken bir kalp atışı: mevcut aşamadan bir görev seç, sonucunu **tahmi
 
 ### Docker
 
-Önerilen yol: komutlar konteynerin içinde kalır. GPU için `--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu121`, dil modeliyle birlikte kurmak için `--build-arg WITH_LLM=1`.
+Önerilen yol. GPU için `--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu121`, dil modeliyle birlikte kurmak için `--build-arg WITH_LLM=1`.
 
 
 ```bash
-docker compose up --build            # Ember + uzay arayüzü: http://localhost:3000
+docker compose up --build -d         # Ember + uzay arayüzü: http://localhost:3000
+docker compose logs -f ember         # Ember'i izle: düşünce, cevap, öğrenme, uyku, budama
+docker compose logs -f api           # gerekirse HTTP istekleri
 docker compose --profile headless up ember-headless   # sadece yaşam döngüsü
 docker compose run --rm ember face -o /data/face.png
 xhost +local: && docker compose --profile gui up --build ember-gui
 ```
+
+Üç konteyner var. `ember`, Ember'in kendisi: yaşam döngüsü, uyku, dil modeli ve ebeveyn model. Logu Ember'in kendi günlüğüdür, başına gelen her şey için bir satır:
+
+```
+19:12:04  [08:40] bir mesaj duydu (14 karakter)
+19:12:05  [08:40] düşünce: … | cevap: Babamın adı Hamza.
+19:12:09  [08:41] anladı: 1 bilgi, 2 ders
+19:12:15  [08:41] öğrendi: 2 ders ağırlıklara işlendi, kayıp 0.412
+19:31:40  [22:05] uykuya daldı, uyku baskısı 0.602
+```
+
+`api` HTTP katmanıdır: arayüz onunla konuşur, o da her şeyi Ember'e iletir, istek logları orada kalır. `web` uzay arayüzüdür.
 
 
 ### Yerel (Python 3.10+)
@@ -108,12 +137,10 @@ pip install -r requirements.txt -r requirements-llm.txt pytest httpx
 python -m ember serve   # API :8000 (sonra: cd web && npm install && npm run dev)
 python -m ember gui
 python -m ember face -o face.png
-python -m ember run --beats 20 --fast
+python -m ember run --beats 20 --fast   # sadece yaşam döngüsü
 pytest -q
 ```
 
-
-Docker dışında sandbox, `EMBER_ALLOW_EXEC=1` ayarlanmadıkça **deneme (dry-run)** modunda kalır. Bunu yalnızca atılabilir bir VM ya da konteynerde yap.
 
 ### Ayarlar
 
@@ -128,20 +155,18 @@ Docker dışında sandbox, `EMBER_ALLOW_EXEC=1` ayarlanmadıkça **deneme (dry-r
 | `EMBER_KNOWLEDGE` | boş | müfredata eklenen `.jsonl` dersler: `{"age": 7, "q": "...", "a": "...", "think": "..."}` |
 | `EMBER_IDLE_LEARNING` | `1` | uyanık ve boşken müfredattan çalış |
 | `EMBER_HOME` | `./ember_home` | DNA, bellek, soy ağacı, kayıtlar |
-| `EMBER_ALLOW_EXEC` | `0 / 1 (Docker)` | sandbox komutlarını gerçekten çalıştır |
+| `EMBER_MODEL_URL` | `http://127.0.0.1:8100` | api ağ geçidinin Ember'i bulduğu adres (Docker'da `http://ember:8000`) |
 
 ## Yol haritası
 
 - [x] Yaşam döngüsü, kalp atışı, yorgunluk, uyku/uyanma
 - [x] Önem puanlı ve budanan bellek
-- [x] Çıkış kodu ve doğrulama geri bildirimli sandbox
 - [x] CPU titreşiminden DNA, dev/life modları, soy ağacı dosyası
-- [x] LoRA ile pekiştirme, içgüdü ve evlilik
 - [x] DNA bulutsu yüzü, GUI
 - [x] Uzay arayüzü, yazdıklarını ağırlıklarına işleyen dil beyni
 - [x] Sıfırdan doğan beyin, mesajları derse çeviren ebeveyn model
 - [x] Kimlikli doğum kısayolu, yaşa göre müfredat, görünen düşünme
-- [ ] Dil modeli terminal komutlarını da önersin
+- [ ] Dil ağırlıklarında içgüdü ve evlilik
 - [ ] RAG kütüphanesi ve bilmediğinde açık kaynakları "okuma"
 - [ ] Makineler arası P2P evlilik
 - [ ] Merak: kendi ürettiği sorular

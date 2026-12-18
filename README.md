@@ -26,14 +26,13 @@ Everything runs locally, inside Docker, on modest hardware (a 4 GB GPU, an Intel
 | **Inner clock** | Process C: a circadian wave that turns once per Ember day and moves the sleep and wake thresholds. |
 | **Sleep** | When S crosses the upper threshold it sleeps: consolidate, prune, rest. It wakes when S drains below the lower one. During the inner clock's day (about 10:30 to 21:30) it stays awake unless it is exhausted, so it sleeps at night, like a person: after a hard day it goes to bed earlier, after an easy one later, and some mornings it wakes earlier than others. |
 | **Mood** | Stress, sadness, joy and loneliness from its body, from being talked to, and from time speeding up as it ages. |
-| **Memory** | Written instantly to an external store while awake. Importance = surprise (prediction error) + outcome (exit codes) + repetition + goal relevance. |
-| **Dreams** | During sleep, important memories are consolidated into a small LoRA adapter; rarely used, unimportant ones are pruned. |
+| **Memory** | What it is taught is written instantly to an external store while awake, then trained into the weights; the text is pruned a few nights later. |
+| **Dreams** | During sleep the day's lessons are trained into the language model together with a rehearsal of older ones; what isn't worth keeping is pruned. |
 | **Library** | Knowledge lives outside the brain (RAG). When it doesn't know, it reads open sources like a book. |
-| **First skill** | A terminal agent: it runs commands in a sandbox and gets automatic feedback from exit codes and verification commands (install Apache, then `curl` it). |
 | **DNA** | A seed harvested at birth from CPU timing jitter and the birth timestamp. It sets temperament and appearance. |
 | **Two modes** | `dev` records the seed so a life can be replayed. `life` discards it, so every individual is unrepeatable. |
-| **Inheritance** | A dead individual passes on its LoRA as an *instinct*, never its memories. |
-| **Marriage** | Two individuals (even on two machines, P2P) can merge their LoRA weights, with seed-based mutation. |
+| **Inheritance** (planned) | A dead individual passes on what its weights learned as an *instinct*, never its memories. |
+| **Marriage** (planned) | Two individuals (even on two machines, P2P) merge their weights, with seed-based mutation. The DNA crossover already works. |
 | **Lineage** | A family-tree file: birth time, parents, generation. |
 | **Infant senses** | Young individuals see blurry, pale images. Vision sharpens with age (you can see it on the face). |
 | **Curiosity** | It can ask itself questions, driven by its temperament. |
@@ -42,6 +41,22 @@ Everything runs locally, inside Docker, on modest hardware (a 4 GB GPU, an Intel
 
 Every time you open Ember, a new individual is born and the GUI shows its face: a nebula drawn deterministically from its DNA. Colours, cloud shape, eye spacing, glow and expression all come from the genome and temperament. A sociable individual smiles; a cautious one keeps a straight line. Same DNA, same face; different DNA, different face. A newborn's face is blurry and pale, and sharpens as it grows.
 
+## A fruit fly as the model
+
+Ember's daily life is modelled on the fruit fly (*Drosophila melanogaster*). Its brain is fully mapped (about 140,000 neurons), it truly sleeps (a fly kept awake sleeps longer afterwards, just as Ember's sleep pressure does), and its life breaks down into about ten main behaviours built from roughly a hundred small movements. Each one has a counterpart in Ember:
+
+| Fruit fly | Ember | Status |
+|---|---|---|
+| **Sleep** (with rebound after deprivation) | sleep, consolidation and pruning, driven by sleep pressure and the inner clock | working |
+| **Resting** (landed, still) | awake and idle, waiting for you | working |
+| **Feeding** | taking in new knowledge: lessons, curriculum, what you write | working |
+| **Associative learning** (an odour paired with reward or punishment) | learning: what it is taught is trained into the weights | working |
+| **Grooming** | tidying up: deleting what isn't needed | partly (pruning in sleep) |
+| **Walking and flying** | exploration: looking for something new on its own | planned |
+| **Odour and light taxis** | moving toward interesting information | planned |
+| **Escape** | moving away from bad or surprising input | planned |
+| **Courtship and aggression** | relations between Embers: marriage, rivalry | planned |
+
 ## Architecture
 
 ```
@@ -49,27 +64,26 @@ ember/
   dna.py         DNA from CPU jitter, temperament, genome, crossover + mutation
   body.py        heartbeat, fatigue from host vitals, sleep/wake homeostasis
   memory.py      SQLite memory store, importance scoring, recall, pruning
-  sandbox.py     command runner with exit-code + verification feedback
-  curriculum.py  stages per age (practice material, nothing gates)
+  curriculum.py  the stage of life for each age (nothing gates it)
   knowledge.py   age-appropriate lessons with a line of reasoning; identity lessons
   corpus.py      simple Turkish/English sentences and dialogs for the newborn brain
   newborn.py     builds a brain from zero: its own tokenizer and a tiny Llama
   tutor.py       the parent model: reads a message, returns the facts as lessons
-  brain.py       PyTorch outcome predictor with a LoRA head, sleep consolidation,
-                 instinct save/load, marriage merge, base LM loader (SmolLM2-135M)
   lineage.py     family tree JSON
-  life.py        the loop: act while awake, dream while asleep
+  life.py        the loop: awake, practising or asleep
+  journal.py     Ember's own log: one readable line per thing that happens to it
   clock.py       wall-clock age, slow until 33 and faster after (closed form)
   mood.py        stress, sadness, joy, loneliness -> a mood label
   teach.py       hands what you write to the parent; without one, a plain lesson
   mind.py        the language model: streamed answers; full training (newborn) or LoRA -> merge -> save
   server.py      FastAPI: prompt (streamed thought + answer), interrupt, state, face, sleep, birth
+  gateway.py     the HTTP layer in front of it (the api container)
   nebula.py      the DNA nebula face (numpy + Pillow, works headless)
   gui.py         Tkinter window: face, vitals, temperament, live log
 web/             Next.js + Three.js space interface
 ```
 
-One heartbeat while awake: pick a task from the current stage, **predict** its outcome, **run** it in the sandbox, measure **surprise**, **write** the memory, **learn** a little. This is what Ember does on its own when nobody talks to it. Asleep it goes through three phases: **consolidate** (important memories into the LoRA adapter and the day's lessons into the language model), **prune** (forget what isn't worth keeping), **rest** until sleep pressure has drained.
+Awake and alone, Ember **practises**: a few training steps at a time on its age's lessons, simple language and what it already knows about itself, until the day's learning budget runs low. It never runs commands on its own. Asleep it goes through three phases: **consolidate** (the day's lessons into the language model), **prune** (forget what isn't worth keeping), **rest** until sleep pressure has drained.
 
 ## The space interface
 
@@ -89,13 +103,27 @@ One heartbeat while awake: pick a task from the current stage, **predict** its o
 
 ## Quick start
 
-### Docker (recommended: commands stay inside the container)
+### Docker (recommended)
 
 ```bash
-docker compose up --build            # Ember + the space interface on http://localhost:3000
-docker compose --profile headless up ember-headless   # life loop only, logs every heartbeat
+docker compose up --build -d         # Ember + the space interface on http://localhost:3000
+docker compose logs -f ember         # watch Ember: thinking, answers, learning, sleep, pruning
+docker compose logs -f api           # the HTTP requests, if you need them
+docker compose --profile headless up ember-headless   # life loop only, no API
 docker compose run --rm ember face -o /data/face.png   # draw a face
 ```
+
+There are three containers. `ember` is Ember itself: the life loop, sleep, the language model and the parent model. Its log is Ember's own journal, one line per thing that happens to it, for example:
+
+```
+19:12:04  [08:40] bir mesaj duydu (14 karakter)
+19:12:05  [08:40] düşünce: … | cevap: Babamın adı Hamza.
+19:12:09  [08:41] anladı: 1 bilgi, 2 ders
+19:12:15  [08:41] öğrendi: 2 ders ağırlıklara işlendi, kayıp 0.412
+19:31:40  [22:05] uykuya daldı, uyku baskısı 0.602
+```
+
+`api` is the HTTP layer: the web interface talks to it and it passes everything on to Ember, so request logs stay there. `web` is the space interface.
 
 The first start downloads the parent model (about 1 GB) into the data volume; the newborn brain is built locally. On a CPU the parent takes a few seconds per message; a GPU makes it, and the birth shortcut, much faster.
 
@@ -114,14 +142,12 @@ With the language model: `--build-arg WITH_LLM=1`.
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt -r requirements-llm.txt pytest httpx
-python -m ember serve                # API on :8000 (then: cd web && npm install && npm run dev)
+python -m ember serve                # Ember and its API on :8000, journal in the terminal (then: cd web && npm install && npm run dev)
 python -m ember gui                  # opens the window with a newborn's face
 python -m ember face -o face.png     # headless face
-python -m ember run --beats 20 --fast  # dry-run: commands are not executed outside Docker
+python -m ember run --beats 20 --fast  # life loop only
 pytest -q
 ```
-
-Outside Docker the sandbox stays in **dry-run** mode unless you set `EMBER_ALLOW_EXEC=1`. Only do that in a throwaway VM or container.
 
 ### Configuration
 
@@ -140,20 +166,18 @@ Outside Docker the sandbox stays in **dry-run** mode unless you set `EMBER_ALLOW
 | `EMBER_KNOWLEDGE` | empty | a folder of `.jsonl` lessons, one per line: `{"age": 7, "q": "...", "a": "...", "think": "..."}` (`think` optional) |
 | `EMBER_IDLE_LEARNING` | `1` | practise on the curriculum while awake and idle |
 | `EMBER_HOME` | `./ember_home` | DNA, memory, lineage, logs |
-| `EMBER_ALLOW_EXEC` | `0` (`1` in Docker) | really execute sandbox commands |
+| `EMBER_MODEL_URL` | `http://127.0.0.1:8100` | where the api gateway finds Ember (`http://ember:8000` in Docker) |
 
 ## Roadmap
 
 - [x] Life loop, heartbeat, fatigue, sleep/wake
 - [x] Memory with importance scoring and pruning
-- [x] Sandbox with exit-code + verification feedback
 - [x] DNA from CPU jitter, dev/life modes, lineage file
-- [x] LoRA consolidation, instinct and marriage (on the outcome predictor)
 - [x] DNA nebula face, GUI
 - [x] Space interface (Next.js + Three.js), prompt, interrupt, no history
 - [x] SmolLM2-135M learns what you write: PEFT LoRA in sleep, merged into the base weights
 - [x] Wall-clock age with time speeding up after 33; two-process sleep; mood
-- [ ] SmolLM2 proposes the terminal commands too
+- [ ] Instinct and marriage on the language weights
 - [ ] RAG library and "reading" open sources when it doesn't know
 - [ ] P2P marriage between machines
 - [ ] Curiosity: self-generated questions

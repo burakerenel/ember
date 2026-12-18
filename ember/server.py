@@ -38,6 +38,7 @@ from typing import Callable
 from .config import Config
 from .corpus import Corpus
 from .dna import DNA
+from . import journal
 from .knowledge import ANSWER, THINK, Knowledge, identity_lessons
 from .life import Life
 from .mood import joy_after, loneliness, mood
@@ -112,6 +113,7 @@ class EmberRuntime:
         if saved.get("dna") and (cfg.home / saved["dna"]).exists():
             dna = DNA.load(cfg.home / saved["dna"])
         self.life = Life(cfg, dna)
+        self._journal(self.life)
         self.name: str | None = saved.get("name")
         self.identity: dict = saved.get("identity") or {}
         self.last_contact: float = saved.get("last_contact", time.time())
@@ -238,10 +240,16 @@ class EmberRuntime:
                 return self.knowledge.sample(age) if r < 0.5 else self.corpus.sample()
 
             n += 1
+            topic = self.knowledge.sample(age)[0]
+            life.practising, life.activity_detail = True, topic[:80]
             try:
-                self.mind.fit(sample, steps=4, lr=self.cfg.learn_lr * 0.5, save=(n % 50 == 0))
+                loss = self.mind.fit(sample, steps=4, lr=self.cfg.learn_lr * 0.5, save=(n % 50 == 0))
+                if n % 50 == 0:
+                    life._emit("practised", rounds=50, loss=round(loss, 4) if loss else None)
             except Exception:
                 log.exception("idle learning failed")
+            finally:
+                life.practising = False
 
     # --- the birth shortcut ------------------------------------------------------
     def birth(self, form: dict) -> dict:
@@ -262,11 +270,19 @@ class EmberRuntime:
                          name="ember-birth").start()
         return dict(self.birth_state)
 
+    def _journal(self, life: Life) -> None:
+        def write(ev: dict) -> None:
+            text = journal.line(ev, life.clock_text())
+            if text:
+                journal.log.info("%s", text)
+        life.listeners.append(write)
+
     def _birth(self, target: int, seconds: float, ident: dict, facts_text: str) -> None:
         try:
             with self.lock:
                 dna = DNA.birth(self.cfg.mode)
                 self.life = Life(self.cfg, dna)
+                self._journal(self.life)
                 self.life.consolidator, self.life.pruner = self._consolidate, self._prune
                 self.name = ident.get("name") or None
                 self.identity = {**ident, "target_age": target}
@@ -309,10 +325,15 @@ class EmberRuntime:
                     return rng.choice(plain)
                 return self.knowledge.sample(age_now()) if r < 0.65 else self.corpus.sample()
 
+            shown = [0]
+
             def progress(frac: float, loss: float) -> None:
                 a = target * frac
                 clock.born_at = life.dna.born_at = time.time() - clock.elapsed_for_age(a)
                 self.birth_state.update(progress=round(frac, 4), loss=round(loss, 4))
+                if int(frac * 10) > shown[0]:
+                    shown[0] = int(frac * 10)
+                    life._emit("growing", progress=round(frac, 2), age=round(a, 1), loss=round(loss, 4))
 
             if getattr(self.mind, "full_train", False):
                 self.mind.fit(sample, steps=0, seconds=seconds, lr=2e-3, progress=progress, stop=self._birth_stop)
@@ -496,6 +517,8 @@ class EmberRuntime:
                 if self.status == "thinking":
                     self.status = None
                 self.life.busy = False
+                self.life._emit("answered", thought=self.last_thought, answer=self.last_answer,
+                                interrupted=bool(getattr(stop, "by_user", False)))
                 reading = self._after_answer(text)
             yield {"done": True, "interrupted": bool(getattr(stop, "by_user", False)),
                    "reading": reading, "name": self.name}
@@ -647,4 +670,5 @@ def serve(cfg: Config | None = None) -> None:
     import uvicorn
 
     cfg = cfg or Config()
-    uvicorn.run(create_app(cfg), host=cfg.host, port=cfg.port, log_level="info")
+    journal.setup()
+    uvicorn.run(create_app(cfg), host=cfg.host, port=cfg.port, log_level="warning", access_log=False)

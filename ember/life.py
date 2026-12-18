@@ -1,13 +1,13 @@
-"""Life: the loop that ties body, brain, memory, curriculum and lineage together.
+"""Life: the loop that ties body, memory, curriculum and lineage together.
 
-Every heartbeat the individual either acts (awake) or dreams (asleep):
+Every heartbeat the individual is either awake or asleep:
 
-awake   pick a task from its stage, predict the outcome, run it in the sandbox,
-        compare (surprise), write the memory instantly, learn a little. This
-        is what Ember does on its own when nobody is talking to it.
-asleep  three phases: consolidate (important memories into the LoRA adapter,
-        plus any language lessons via ``consolidator``), prune (forget what is
-        not worth keeping), then rest until sleep pressure has drained.
+awake   being awake builds sleep pressure. When nobody is talking to it, the
+        server lets it practise its age curriculum (``practising`` is set
+        while it does). It never runs commands on its own.
+asleep  three phases: consolidate (the day's language lessons, via
+        ``consolidator``), prune (forget what is not worth keeping), then rest
+        until sleep pressure has drained.
 
 Sleep follows the two-process model in ``body.py``: bedtime and waking float
 from day to day with how tiring the day was, but stay at night on the inner
@@ -22,7 +22,6 @@ from __future__ import annotations
 import json
 import logging
 import time
-from pathlib import Path
 from typing import Callable
 
 from .body import Body, circadian_at
@@ -32,14 +31,8 @@ from .curriculum import stage_for
 from .dna import DNA
 from .lineage import Lineage
 from .memory import MemoryStore
-from .sandbox import Sandbox
 
 log = logging.getLogger("ember")
-
-try:
-    from .brain import Brain, seed_from_fingerprint
-except ImportError:  # torch not installed: the individual lives without learning
-    Brain = None  # type: ignore
 
 
 class Life:
@@ -57,8 +50,6 @@ class Life:
                          wake_threshold=config.wake_threshold, circadian_amp=config.circadian_amp,
                          resilience=self.dna.temperament["resilience"])
         self.memory = MemoryStore(self.cfg.home / f"memory_{self.dna.fingerprint}.sqlite")
-        self.sandbox = Sandbox(self.cfg.sandbox_dir, config.command_timeout_s, config.allow_exec)
-        self.brain = Brain(seed_from_fingerprint(self.dna.fingerprint)) if Brain else None
         self.rng = self.dna.rng("life")
         # a continued life does not replay missed birthdays
         self.last_birthday = int(self.clock.age()) if dna else 0
@@ -72,6 +63,7 @@ class Life:
         self.activity_detail = ""
         self.sleep_phase: str | None = None   # consolidate -> prune -> rest
         self.busy = False                     # someone is talking to it: no self-practice
+        self.practising = False               # going over its curriculum on its own (set by the server)
         self._dreamed = False
         # Optional sleep hooks (the web server wires language learning in here).
         # consolidator() is called every asleep beat until it returns True.
@@ -111,11 +103,13 @@ class Life:
             workload = 1.0
         elif self.busy:
             workload = 0.5
-        elif self.body.capacity <= 0.0:
-            # the day's learning budget is spent: no more practice, just rest awake
-            self.activity, self.activity_detail = "awake", ""
+        elif self.practising:
+            self.activity = "practising"
+            workload = 0.6
         else:
-            workload = self._awake_work()
+            # awake and idle (or the day's learning budget is spent): just being awake
+            self.activity, self.activity_detail = "awake", ""
+            workload = 0.4
 
         change = self.body.tick(dt, workload, vitals,
                                 dt_days=dt * self.clock.days_per_second(),
@@ -172,36 +166,13 @@ class Life:
     def stage(self):
         return stage_for(int(self.age_years))
 
-    def _awake_work(self) -> float:
-        stage = self.stage
-        task = self.rng.choice(stage.practice)
-        predicted = self.brain.predict(task.command) if self.brain else 0.0
-        res = self.sandbox.act(task.command, task.verify)
-        outcome = res.outcome
-        surprise = abs(outcome - predicted) / 2.0
-        relevance = 1.0 if task.goal else 0.5
-        imp = self.memory.write("action", task.command, outcome, surprise, relevance,
-                                {"exit": res.command.exit_code, "stage": stage.age})
-        if self.brain:
-            self.brain.learn_online(task.command, outcome)
-        self.body.feel(outcome)
-        self.activity, self.activity_detail = "practising", task.command
-        self._emit("act", cmd=task.command, exit=res.command.exit_code, outcome=outcome,
-                   predicted=round(predicted, 3), importance=imp)
-        return 0.5 + 0.5 * max(0.0, -outcome)  # failures are tiring
-
     def _sleep_work(self) -> None:
         if self.sleep_phase is None:            # asleep without a fresh onset (e.g. tests)
             self.sleep_phase, self._dreamed = "consolidate", False
         if self.sleep_phase == "consolidate":
             self.activity = "consolidating"
             if not self._dreamed:
-                mems = self.memory.unconsolidated()
-                loss = 0.0
-                if mems and self.brain:
-                    loss = self.brain.consolidate([(m.content, m.outcome, m.importance) for m in mems])
-                    self.memory.mark_consolidated([m.id for m in mems])
-                self._emit("dream", consolidated=len(mems), loss=round(loss, 4))
+                self._emit("dream")
                 self._dreamed = True
             if self.consolidator is None or self.consolidator():
                 self.sleep_phase, self.activity, self.activity_detail = "prune", "pruning", ""
@@ -247,18 +218,13 @@ class Life:
         n = 0
         while beats is None or n < beats:
             snap = self.beat()
-            log.info("%s", snap)
+            log.debug("%s", snap)
             n += 1
             if realtime:
                 time.sleep(self.body.beat_interval)
 
-    def die(self) -> Path | None:
-        """End of life: keep only the instinct (LoRA) for the next generation."""
+    def die(self) -> None:
+        """End of life: recorded in the family tree."""
         self.lineage.record_death(self.dna.fingerprint)
-        path = None
-        if self.brain:
-            path = self.cfg.home / f"instinct_{self.dna.fingerprint}.pt"
-            self.brain.save_instinct(path)
         self.memory.close()
-        self._emit("death", instinct=str(path) if path else None)
-        return path
+        self._emit("death")

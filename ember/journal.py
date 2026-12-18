@@ -1,0 +1,82 @@
+"""Journal: Ember's own log, one readable line per thing that happens to it.
+
+This is what ``docker compose logs -f ember`` shows: thinking, answers, what it
+understood, learning, sleep, pruning, birthdays and the birth shortcut. HTTP
+requests are not part of Ember's life and never appear here.
+"""
+from __future__ import annotations
+
+import logging
+import os
+
+log = logging.getLogger("ember.journal")
+
+
+def _short(text: str, n: int = 120) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def line(ev: dict, clock: str = "") -> str | None:
+    """Turn a life event into one line of text, or None to skip it."""
+    k = ev.get("kind")
+    at = f"[{clock}] " if clock else ""
+    if k == "sleep":
+        return f"{at}uykuya daldı{' (kestirme)' if ev.get('nap') else ''}, uyku baskısı {ev.get('fatigue')}"
+    if k == "wake":
+        return f"{at}uyandı, uyku baskısı {ev.get('fatigue')}"
+    if k == "woken":
+        return f"{at}uyandırıldı"
+    if k == "dream":
+        return f"{at}rüya: günün derslerini pekiştiriyor"
+    if k == "prune":
+        return f"{at}budama: {ev.get('pruned', 0)} şey unutuldu"
+    if k == "birthday":
+        return f"{at}doğum günü: {ev.get('age')} yaşında ({ev.get('stage', '')})"
+    if k == "born":
+        return f"{at}doğdu: {ev.get('name') or 'isimsiz'}, {ev.get('age')} yaşında"
+    if k == "death":
+        return f"{at}hayatı sona erdi"
+    if k == "heard":
+        return f"{at}bir mesaj duydu ({ev.get('chars')} karakter)"
+    if k == "answered":
+        parts = []
+        if ev.get("thought"):
+            parts.append(f"düşünce: {_short(ev['thought'])}")
+        parts.append(f"cevap: {_short(ev.get('answer')) or '(boş)'}")
+        if ev.get("interrupted"):
+            parts.append("(sözü kesildi)")
+        return at + " | ".join(parts)
+    if k == "understood":
+        if ev.get("name"):
+            return f"{at}anladı: adı artık {ev['name']}, {ev.get('facts', 0)} bilgi"
+        if ev.get("question") and not ev.get("facts"):
+            return f"{at}anladı: bu bir soruydu, öğrenecek bilgi yok"
+        return f"{at}anladı: {ev.get('facts', 0)} bilgi, {ev.get('lessons', 0)} ders"
+    if k == "learned":
+        loss = ev.get("loss")
+        return f"{at}öğrendi: {ev.get('lessons')} ders ağırlıklara işlendi" + (f", kayıp {loss:.3f}" if loss else "")
+    if k == "practised":
+        loss = ev.get("loss")
+        return f"{at}kendi kendine çalıştı: {ev.get('rounds')} tur" + (f", kayıp {loss:.3f}" if loss else "")
+    if k == "growing":
+        return f"{at}büyüyor: %{int(ev.get('progress', 0) * 100)}, {ev.get('age')} yaş" + (
+            f", kayıp {ev['loss']:.3f}" if ev.get("loss") else "")
+    return None
+
+
+def setup(level: int = logging.INFO) -> None:
+    """Quiet the libraries so only Ember's own lines are left."""
+    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+    os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
+    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+    logging.basicConfig(level=level, format="%(asctime)s  %(message)s", datefmt="%H:%M:%S", force=True)
+    for name in ("uvicorn.access", "httpx", "httpcore", "urllib3", "filelock", "huggingface_hub",
+                 "transformers", "torch"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    try:
+        from transformers.utils import logging as tlog
+        tlog.set_verbosity_error()
+        tlog.disable_progress_bar()
+    except Exception:
+        pass

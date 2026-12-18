@@ -1,6 +1,7 @@
 """Command line entry point.
 
-    python -m ember serve          # web API for the space interface (port 8000)
+    python -m ember serve          # Ember itself: life, language model and its API (port 8000)
+    python -m ember api            # the HTTP gateway in front of it (Docker: the "api" service)
     python -m ember gui            # desktop window with the nebula face
     python -m ember run --beats 20 # headless life loop
     python -m ember face -o me.png # draw a face for a newborn (or --dna file)
@@ -9,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import logging
 import sys
 
 from .config import Config
@@ -40,12 +40,27 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--host", default=None)
     sv.add_argument("--port", type=int, default=None)
 
+    ap = sub.add_parser("api", help="HTTP gateway that forwards /api/* to Ember (EMBER_MODEL_URL)")
+    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--port", type=int, default=8000)
+
     args = p.parse_args(argv)
+    if args.cmd == "api":
+        from .gateway import serve_gateway
+        serve_gateway(args.host, args.port)
+        return 0
     cfg = Config()
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    from . import journal
+    journal.setup()
 
     if args.cmd == "run":
         life = Life(cfg, DNA.load(args.dna) if args.dna else None)
+
+        def write(ev: dict) -> None:
+            text = journal.line(ev, life.clock_text())
+            if text:
+                journal.log.info("%s", text)
+        life.listeners.append(write)
         life.run(beats=args.beats, realtime=not args.fast)
         print(json.dumps(life.snapshot(), indent=2))
     elif args.cmd == "face":

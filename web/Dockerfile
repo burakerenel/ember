@@ -14,7 +14,7 @@ RUN npm run build
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 \
-    EMBER_API_URL=http://ember:8000
+    EMBER_API_URL=http://api:8000
 RUN addgroup -S web && adduser -S web -G web
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static

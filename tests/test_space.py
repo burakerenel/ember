@@ -193,7 +193,7 @@ def client(tmp_path):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
     from ember.server import create_app
-    cfg = Config(home=tmp_path / "home", sandbox_dir=tmp_path / "sb", seconds_per_day=60.0)
+    cfg = Config(home=tmp_path / "home", seconds_per_day=60.0)
     app = create_app(cfg, mind_factory=FakeMind, start=False, tutor_factory=FakeTutor)
     with TestClient(app) as c:
         yield c
