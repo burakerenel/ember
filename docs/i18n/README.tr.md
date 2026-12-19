@@ -314,6 +314,8 @@ web/             Next.js + Three.js uzay arayüzü
 - Etrafındaki halka uyku baskısı; çevresinde dönen güneş/ay iç saat.
 - Sağda tek bir prompt kutusu var. Konuşma görünümü ve geçmiş yok: her prompt bağlamın tamamı, yani Ember ne biliyorsa ağırlıklarında olmalı. Sen yazarken taslağı koklar ve ritmini duyar; taslak saklanmaz.
 - Solda: kimyasalları, sıcaklık, açlık, koku ve ritim, bileşik gözün yüzeyleri, keşif isteği, uzak durduğu şey ve beyninin küçük canlı görünümü.
+- **Kurulum.** Yeni doğan bir Ember ilk açıldığında kim olacağını sorar: hangi dilde büyüyeceği (Türkçe, İngilizce ya da Almanca), adı ve cinsiyeti. Sen cevaplayana kadar hiçbir şey duymadan bekler, yaşı o an başlar. Sonrasında duyduğu basit dil, dersleri ve hesapları yalnızca o dildedir; artık iki dili karıştırmaz. Adı ve cinsiyeti hemen öğretilir. Bu adım eklenmeden önce doğmuş bir Ember'e de sorulur (adının yanındaki `düzenle` yeniden açar); öğrendikleri ve verisi silinmez, yalnızca öteki dili duymayı bırakır.
+- **Ember'in altında** iki kutu var: *Kendi kendine* (kendi zihni: cevaptan önceki düşüncesi, kendine sorduğu son soru ve cevabından öğrendiği) ve *Konuşma* (senin yazdığın ve onun cevabı). Yalnızca son soru ve cevap görünür: ekranda geçmiş tutulmaz, konuşma beyninde birikir.
 - **Zihin** (Ember Info) zihnini açar: kavram haritası (kendi vektörleriyle yerleşen kelimeler) ve sinek beyni (her nöron, canlı). Soldaki küçük beyne tıklamak sinek beynini doğrudan açar.
 
 **Ne beklemeli.** Yeni doğan beyin önce yavaş ve ezberle öğrenir: öğretileni cevaplar ama onun ötesindeki cümleleri titrektir. Uzun çalıştıkça düzelir, GPU'da çok daha hızlı. Önceden eğitilmiş bir temel model (`EMBER_BASE_MODEL=HuggingFaceTB/SmolLM2-135M`) baştan daha iyi konuşur ama sıfırdan doğmaz ve büyümez.

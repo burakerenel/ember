@@ -42,7 +42,7 @@ from . import journal
 from . import feeding, growth, mindview
 from .activity import AWAKE, CONSOLIDATING, EXPLORING, FEEDING, LEARNING, PRACTISING, SLEEPING, THINKING
 from .chemistry import LABELS_TR as CHEM_TR, Chemistry
-from .knowledge import ANSWER, THINK, Knowledge, age_lessons
+from .knowledge import GENDERS, LANGUAGES, MARKERS, Knowledge, age_lessons, identity_lessons
 from .life import Life
 from .mood import loneliness, mood
 from .senses import Senses
@@ -78,26 +78,34 @@ try:  # the web API is optional; the life loop and GUI work without FastAPI
     class TypingIn(BaseModel):
         draft: str = ""
         gaps: list[float] = []
+
+    class SetupIn(BaseModel):
+        language: str
+        name: str | None = None
+        gender: str | None = None
 except ImportError:  # pragma: no cover
-    PromptIn = TypingIn = None  # type: ignore
+    PromptIn = TypingIn = SetupIn = None  # type: ignore
 
 
 def split_thought(text: str) -> tuple[str, str]:
-    """Split "Düşünce: ... Cevap: ..." into (thought, answer) while it streams.
+    """Split "Düşünce: ... Cevap: ..." (or the same in another language Ember may be
+    brought up in) into (thought, answer) while it streams.
 
     A half-written marker at the end is held back so it never flickers on screen.
     """
     t = text.lstrip()
-    if not t.startswith(THINK):
-        if THINK.startswith(t):
+    pair = next(((th, an) for th, an in MARKERS.values() if t.startswith(th)), None)
+    if pair is None:
+        if t and any(th.startswith(t) for th, _ in MARKERS.values()):
             return "", ""                       # could still become "Düşünce:"
         return "", t
-    rest = t[len(THINK):]
-    if ANSWER in rest:
-        thought, answer = rest.split(ANSWER, 1)
+    think, answer_mark = pair
+    rest = t[len(think):]
+    if answer_mark in rest:
+        thought, answer = rest.split(answer_mark, 1)
         return thought.strip(), answer.lstrip()
-    for k in range(len(ANSWER) - 1, 0, -1):     # "... Cev" might be the start of "Cevap:"
-        if rest.endswith(ANSWER[:k]):
+    for k in range(len(answer_mark) - 1, 0, -1):     # "... Cev" might be the start of "Cevap:"
+        if rest.endswith(answer_mark[:k]):
             rest = rest[:-k]
             break
     return rest.strip(), ""
@@ -118,6 +126,13 @@ class EmberRuntime:
         self.life = Life(cfg, dna)
         self._journal(self.life)
         self.name: str | None = saved.get("name")
+        # who it is, chosen by the user when it is set up (``setup``): the language it grows up
+        # in and its gender. An Ember from before the setup existed has neither until asked.
+        self.language: str | None = saved.get("language") if saved.get("language") in LANGUAGES else None
+        self.gender: str | None = saved.get("gender") if saved.get("gender") in GENDERS else None
+        self.is_set_up: bool = bool(saved.get("setup"))
+        # just born and not set up yet: it waits, hearing nothing, until its language is chosen
+        self.awaiting_setup: bool = bool(saved.get("awaiting_setup", not saved)) and not self.is_set_up
         self.genes = self.life.genes
         chem = saved.get("chem") or {}
         self.chem = Chemistry(chem.get("levels"), chem.get("at"), self.genes)   # dopamine, octopamine, unease
@@ -133,7 +148,7 @@ class EmberRuntime:
         self._usual_len: float | None = saved.get("usual_len")
         self.last_surprise: float | None = None
         self.last_prompt, self.last_prompt_answer = "", ""
-        self.last_question = ""
+        self.last_question, self.last_question_answer = "", ""     # what it last asked itself
         self.last_contact: float = saved.get("last_contact", time.time())
         body = saved.get("body") or {}
         ember_day = cfg.seconds_per_day
@@ -152,8 +167,10 @@ class EmberRuntime:
             mind_factory = Mind
         self.mind_factory = mind_factory
         self.mind = self._new_mind()
-        self.corpus = Corpus(random.Random(self.life.dna.fingerprint).randrange(2**31), cfg.corpus_dir)
-        self.knowledge = Knowledge(random.Random(self.life.dna.fingerprint).randrange(2**31), cfg.knowledge_dir)
+        self.corpus = Corpus(random.Random(self.life.dna.fingerprint).randrange(2**31), cfg.corpus_dir,
+                             lang=self.language)
+        self.knowledge = Knowledge(random.Random(self.life.dna.fingerprint).randrange(2**31), cfg.knowledge_dir,
+                                   lang=self.language)
         self.last_thought = ""
 
         self.lock = threading.RLock()          # guards life/body
@@ -202,6 +219,8 @@ class EmberRuntime:
     def _save_state(self) -> None:
         self.state_path.write_text(json.dumps({
             "dna": f"dna_{self.life.dna.fingerprint}.json", "name": self.name,
+            "language": self.language, "gender": self.gender, "setup": self.is_set_up,
+            "awaiting_setup": self.awaiting_setup,
             "chem": self.chem.to_json(), "senses": self.senses.to_json(), "surprise_base": self._surprise_base, "taste_base": self._taste_base,
             "antenna": self.antenna.to_json(),
             "usual_len": self._usual_len,
@@ -348,6 +367,8 @@ class EmberRuntime:
             time.sleep(4.0 if self.realtime else 0.05)
             life = self.life
             g = self.genes
+            if self.awaiting_setup:                # no language chosen yet: nothing to hear
+                continue
             if (not life.doing.free or life.body.asleep or self.calling.is_set() or self._pending
                     or self.startle.is_set()
                     or life.body.capacity < g["rest_below"] or not self.mind.available):
@@ -456,7 +477,7 @@ class EmberRuntime:
                 return None
             try:
                 def asked(q: str) -> None:
-                    self.last_question = q
+                    self.last_question, self.last_question_answer = q, ""
                     life.doing.note(q)
 
                 # a hungrier Ember eats more: more training steps on the answer
@@ -468,7 +489,7 @@ class EmberRuntime:
             except Exception:
                 log.exception("feeding failed")
         if m is not None:
-            self.last_question = m.question
+            self.last_question, self.last_question_answer = m.question, m.answer or ""
             if m.answer:
                 # already pressed into the weights; the trace is slept on tonight
                 ids = life.hippocampus.add([Lesson("teaching", m.question, m.answer, 0.6)])
@@ -496,8 +517,45 @@ class EmberRuntime:
 
     def _refresh_age_lessons(self) -> None:
         """'How old are you?' changes every year: tonight it hears its age again."""
-        pairs = age_lessons(int(self.life.age_years))
+        pairs = age_lessons(int(self.life.age_years), self.language)
         self.life.hippocampus.add([Lesson("fact", q, a, 1.0, k) for k, q, a in pairs])
+
+    # --- setup -------------------------------------------------------------------
+    def setup(self, language: str, name: str | None = None, gender: str | None = None) -> dict:
+        """Who Ember is, chosen by the user: the language it grows up in, its name and
+        its gender. From now on it hears simple language and lessons in that language only.
+        Nothing it has learned is erased; an Ember that was waiting for this starts its
+        life now. Its name and gender are taught at once, the way a told fact is."""
+        if language not in LANGUAGES:
+            raise ValueError("unknown language")
+        if gender not in GENDERS:
+            gender = None
+        name = " ".join((name or "").split())[:40] or self.name
+        with self.lock:
+            life = self.life
+            if self.awaiting_setup:
+                now = time.time()                 # it was waiting to be named: its life starts now
+                life.dna.born_at = life.clock.born_at = now
+                life.dna.save(self.cfg.home / f"dna_{life.dna.fingerprint}.json")
+                me = life.lineage.data["individuals"].get(life.dna.fingerprint)
+                if me is not None:
+                    me["born_at"] = now
+                    life.lineage._save()
+                life.last_birthday = 0
+                self.last_contact = now
+            self.language, self.name, self.gender = language, name, gender
+            self.corpus.lang = self.knowledge.lang = language
+            self.is_set_up, self.awaiting_setup = True, False
+            ids = life.hippocampus.add([Lesson("fact", q, a, 1.0, k)
+                                        for k, q, a in identity_lessons(language, name, gender)])
+            self._refresh_age_lessons()
+            self._save_state()
+        if ids and self.mind.available:
+            if self.realtime:
+                threading.Thread(target=self.learn_now, args=(ids,), daemon=True).start()
+            else:
+                self.learn_now(ids)
+        return {"ok": True, "name": self.name, "language": self.language, "gender": self.gender}
 
     # --- sleep hooks -----------------------------------------------------------
     def _consolidate(self) -> bool:
@@ -936,6 +994,10 @@ class EmberRuntime:
                 "last_answer": self.last_answer,
                 "last_thought": self.last_thought,
                 "last_question": self.last_question,
+                "last_question_answer": self.last_question_answer,
+                "last_prompt": self.last_prompt,
+                "setup": {"done": self.is_set_up, "awaiting": self.awaiting_setup,
+                          "language": self.language, "gender": self.gender},
                 "listening": self.listening,
                 "chemicals": [{"key": k, "label": CHEM_TR[k], "level": v} for k, v in chem.items()],
                 "surprise": None if self.last_surprise is None else round(self.last_surprise, 3),
@@ -1010,6 +1072,14 @@ def create_app(cfg: Config | None = None, mind_factory: Callable | None = None,
         """While someone types: the draft is only smelled, never kept; the gaps
         between keys (seconds) are heard. No keys are sent."""
         return rt.typing(body.draft[:2000], body.gaps)
+
+    @app.post("/api/setup")
+    def setup(body: SetupIn):
+        """Choose the language Ember grows up in, its name and its gender."""
+        try:
+            return rt.setup(body.language, body.name, body.gender)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.post("/api/prompt")
     def prompt(body: PromptIn):

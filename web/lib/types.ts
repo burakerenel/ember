@@ -16,6 +16,9 @@ export type Status =
   | "feeding"
   | "listening";
 
+export type Language = "tr" | "en" | "de";
+export type Gender = "girl" | "boy";
+
 export interface EmberState {
   fingerprint: string;
   generation: number;
@@ -43,6 +46,10 @@ export interface EmberState {
   last_answer: string;
   last_thought: string;
   last_question: string;
+  last_question_answer: string;     // what the parent answered to the question it asked itself
+  last_prompt: string;              // the last thing the user wrote that it answered
+  // who it is: chosen by the user. awaiting = just born, waiting for this before it starts living
+  setup: { done: boolean; awaiting: boolean; language: Language | null; gender: Gender | null };
   listening: boolean;
   chemicals: { key: "dopamine" | "octopamine" | "unease"; label: string; level: number }[];
   surprise: number | null;

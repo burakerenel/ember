@@ -314,12 +314,16 @@ web/             Next.js + Three.js space interface
 - The ring around it is sleep pressure; the sun/moon orbiting it is the inner clock.
 - On the right is a single prompt box. There is no conversation view and no history: each prompt is the whole context, so whatever Ember knows has to be in its weights. While you type, it smells the draft and hears your rhythm; the draft is not stored.
 - On the left: its chemicals, temperature, hunger, scent and rhythm, the compound eye's facets, its wish to explore and what it is keeping away from, and a small live view of its brain.
+- **Setup.** The first time a newborn Ember is opened it asks who it will be: the language it grows up in (Turkish, English or German), its name and its gender. Until you answer it waits and hears nothing, and its age starts when you do. From then on its simple language, its lessons and its sums are in that one language, so it no longer mixes two. Its name and gender are taught at once. An Ember from before this existed is asked too (`düzenle` next to its name opens it again); nothing it has learned and none of its data is erased, it just stops hearing the other language.
+- **Under Ember** two boxes: *Kendi kendine* (its own mind: the thought before an answer, the question it last asked itself and what it learned from the answer) and *Konuşma* (what you wrote and what it answered). Only the last question and answer are shown: there is no history on the screen, the conversation builds up in its brain.
 - **Zihin** (Ember Info) opens its mind: the concept map (words placed by its own vectors), the thought flow (the signal each layer carries while it thinks) and the fly brain (every neuron, live). The map and the brain zoom with the wheel or a pinch and move by dragging. The window leaves the prompt box free, so you can write to Ember and watch its mind at the same time; its answer is shown above the box. Clicking the small brain on the left opens the fly brain directly.
 - There are no buttons to stop Ember or put it to sleep: it sleeps and wakes by its own sleep pressure. (`POST /api/sleep` and `POST /api/interrupt` are still there for scripts.)
 
 The pictures below were taken with sample data, to show the layout.
 
-![The space interface: Ember in the middle, its state on the left with the small fly brain, the prompt box on the right.](docs/ui-space.jpg)
+![The space interface: Ember at the top, its own thoughts and the last question and answer under it, its state on the left, the prompt box on the right.](docs/ui-space.jpg)
+
+![Setup: the language Ember grows up in, its name and its gender.](docs/ui-setup.jpg)
 
 ![The fly brain: the neurons Ember was born with drawn as a fruit fly's brain, and what grew later beside it.](docs/ui-fly-brain.jpg)
 

@@ -22,8 +22,9 @@ main { position: fixed; inset: 0; }
 .mood-happy { color: #ffd27a; } .mood-curious { color: #7fe3ff; } .mood-stressed { color: #ff8a6a; }
 .mood-sad { color: #8fa8ff; } .mood-tired { color: #b8b0c8; } .mood-asleep { color: #8090c8; }
 
-.caption { position: absolute; left: 50%; top: calc(50% + 200px); transform: translateX(-50%);
-  width: min(560px, 60vw); text-align: center; pointer-events: none; }
+.caption { position: absolute; left: 50%; top: 53%; bottom: 20px; transform: translateX(-50%);
+  width: min(600px, calc(100vw - 720px)); text-align: center; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 10px; }
 /* every line under Ember (what it is doing, its thought, its answer) is a subtitle on the same dark band */
 .status { display: inline-block; padding: 3px 10px; border-radius: 6px; font-size: 13px;
   background: rgba(0, 0, 0, 0.72); border: 1px solid transparent; }
@@ -146,4 +147,50 @@ button.brain-open { display: block; width: 100%; margin-top: 10px; padding: 0; b
 @media (max-width: 900px) {
   .mind { right: 20px; bottom: 250px; }
   .said { display: none; }
+}
+
+/* under Ember: its own mind, then the talk with the user as one question and one answer */
+.talk { width: 100%; min-height: 0; display: flex; flex-direction: column; gap: 10px; text-align: left;
+  overflow: auto; pointer-events: auto; }
+.talk section { padding: 10px 14px; border-radius: 12px; background: rgba(4, 6, 16, 0.78);
+  border: 1px solid rgba(140, 160, 220, 0.16); }
+.talk h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: #8d93ad; }
+.talk p { margin: 0 0 5px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.talk p:last-child { margin-bottom: 0; }
+.talk p b { display: inline-block; min-width: 96px; margin-right: 8px; font-size: 12px; font-weight: 500;
+  color: #8d93ad; }
+.talk .own { border-color: rgba(180, 140, 255, 0.22); }
+.talk .own p { font-style: italic; color: rgba(205, 212, 255, 0.88); }
+.talk .own p b { font-style: normal; }
+.talk .pair p b { min-width: 0; }
+.talk .pair .you { color: #c9cee2; }
+.talk .pair .ember { font-size: 16px; color: #fff; }
+.talk .pair .ember b { color: #ffd27a; }
+.talk .none { font-style: normal; font-size: 12px; color: #7a8099; }
+.said .talk { overflow: visible; }
+.said .talk p b { min-width: 0; display: block; }
+
+.hud h1 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.hud h1 .edit { flex: none; font-size: 11px; font-weight: 400; letter-spacing: 0; }
+
+/* who Ember is: language, name, gender */
+.setup-back { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  padding: 20px; background: rgba(2, 2, 8, 0.72); backdrop-filter: blur(4px); }
+.setup { width: min(440px, 100%); max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 14px;
+  padding: 22px; border-radius: 16px; background: rgba(8, 10, 22, 0.97);
+  border: 1px solid rgba(140, 160, 220, 0.25); }
+.setup h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.setup p { margin: 0; line-height: 1.5; }
+.setup fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.setup legend, .setup label span { display: block; padding: 0; margin-bottom: 6px; font-size: 13px; color: #8d93ad; }
+.setup label { display: block; }
+.setup input { width: 100%; padding: 10px 12px; font: inherit; font-size: 15px; color: inherit; outline: none;
+  background: rgba(4, 6, 16, 0.8); border: 1px solid rgba(140, 160, 220, 0.25); border-radius: 10px; }
+.setup input:focus { border-color: rgba(127, 227, 255, 0.6); }
+.choices { display: flex; gap: 8px; }
+.choice { background: transparent; border-color: rgba(140, 160, 220, 0.3); color: #c9cee2; }
+.choice.on { background: rgba(255, 210, 122, 0.16); border-color: #ffd27a; color: #fff2d0; }
+@media (max-width: 900px) {
+  .caption { top: 40%; bottom: 250px; width: 90vw; }
 }

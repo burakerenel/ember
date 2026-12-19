@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import BrainView from "@/components/BrainView";
 import MindView from "@/components/MindView";
+import Setup from "@/components/Setup";
 import SpaceScene from "@/components/SpaceScene";
 import type { EmberState } from "@/lib/types";
 
@@ -15,12 +16,49 @@ function pct(x: number) {
   return `${Math.round(x * 100)}%`;
 }
 
+const LANGUAGE_TR = { tr: "Türkçe", en: "İngilizce", de: "Almanca" };
+const GENDER_TR = { girl: "kız", boy: "erkek" };
+
+// What is written under Ember. Its own mind first: the thought before an answer, and the
+// question it last asked itself with the answer it got. Then the talk with the user, as one
+// question and one answer: there is no history, the conversation builds up in its brain.
+function Talk({ s, asked, answer, thought, waiting }: {
+  s: EmberState; asked: string; answer: string; thought: string; waiting: boolean;
+}) {
+  const name = s.name ?? "Ember";
+  return (
+    <div className="talk">
+      <section className="own" aria-label={`${name} kendi kendine`}>
+        <h2>Kendi kendine</h2>
+        {thought && <p><b>düşünüyor</b>{thought}</p>}
+        {s.last_question && <p><b>kendine sordu</b>{s.last_question}</p>}
+        {s.last_question_answer && <p><b>öğrendiği</b>{s.last_question_answer}</p>}
+        {!thought && !s.last_question && <p className="none">Henüz kendi kendine bir şey sormadı.</p>}
+      </section>
+      <section className="pair" aria-label="Konuşma">
+        <h2>Konuşma</h2>
+        {asked ? (
+          <>
+            <p className="you"><b>Sen</b>{asked}</p>
+            <p className="ember"><b>{name}</b>{answer || (waiting ? "…" : "")}</p>
+          </>
+        ) : (
+          <p className="none">Ona bir şey yaz. Burada yalnızca son soru ve cevabı görünür.</p>
+        )}
+      </section>
+    </div>
+  );
+}
+
 export default function Home() {
   const [state, setState] = useState<EmberState | null>(null);
   const [offline, setOffline] = useState(false);
   const [text, setText] = useState("");
   const [answer, setAnswer] = useState("");
   const [thought, setThought] = useState("");
+  const [asked, setAsked] = useState("");            // the last thing the user wrote
+  const [setupOpen, setSetupOpen] = useState(false);  // the "who is Ember" dialog, opened by hand
+  const [setupLater, setSetupLater] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [notice, setNotice] = useState("");
   const [showMind, setShowMind] = useState<false | "map" | "brain">(false);
@@ -76,6 +114,7 @@ export default function Home() {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setText("");
+    setAsked(prompt);
     setAnswer("");
     setThought("");
     setNotice("");
@@ -128,18 +167,33 @@ export default function Home() {
   const PHASE_TR = { sending: "gönderiliyor…", listening: "dinliyor, birazdan bakacak", thinking: "düşünüyor…", answered: "cevapladı" };
   const shownAnswer = answer || (streaming ? "" : s?.last_answer ?? "");
   const shownThought = thought || (streaming ? "" : s?.last_thought ?? "");
+  const shownAsked = asked || s?.last_prompt || "";
+  // a newborn must be set up before it lives; an older Ember that was never asked may answer later
+  const needsSetup = !!s && !s.setup.done && (s.setup.awaiting || !setupLater);
 
   return (
     <main>
       <SpaceScene state={state} />
 
       <section className="hud" aria-label="Ember'in durumu">
-        <h1>{s?.name ?? "İsimsiz"}</h1>
+        <h1>
+          {s?.name ?? "İsimsiz"}
+          {s && (
+            <button className="link edit" onClick={() => setSetupOpen(true)} title="Dilini, adını ve cinsiyetini değiştir">
+              düzenle
+            </button>
+          )}
+        </h1>
         {s ? (
           <dl>
             <dt>Yaş</dt>
             <dd>
               {s.age.years} yıl {s.age.days} gün
+            </dd>
+            <dt>Dil</dt>
+            <dd>
+              {s.setup.language ? LANGUAGE_TR[s.setup.language] : "seçilmedi (Türkçe ve İngilizce karışık)"}
+              {s.setup.gender && ` · ${GENDER_TR[s.setup.gender]}`}
             </dd>
             <dt>Saat</dt>
             <dd>
@@ -244,8 +298,7 @@ export default function Home() {
             {s.learn_progress != null && ` ${pct(s.learn_progress)}`}
             {(s.status === "practising" || s.status === "feeding" || s.status === "exploring") && s.activity_detail && <code>{s.activity_detail}</code>}
           </div>
-          {shownThought && <p className="thought"><span>düşünüyor: {shownThought}</span></p>}
-          {shownAnswer && <p className="answer"><span>{shownAnswer}</span></p>}
+          <Talk s={s} asked={shownAsked} answer={shownAnswer} thought={shownThought} waiting={streaming} />
         </div>
       )}
 
@@ -257,8 +310,7 @@ export default function Home() {
               {s.status_label}
               {s.learn_progress != null && ` ${pct(s.learn_progress)}`}
             </div>
-            {shownThought && <p className="thought">düşünüyor: {shownThought}</p>}
-            {shownAnswer && <p className="answer">{shownAnswer}</p>}
+            <Talk s={s} asked={shownAsked} answer={shownAnswer} thought={shownThought} waiting={streaming} />
           </div>
         )}
         <textarea
@@ -287,10 +339,26 @@ export default function Home() {
         </div>
         {phase && <p className={`phase phase-${phase}`}>{PHASE_TR[phase]}</p>}
         {notice && <p className="notice">{notice}</p>}
-        <p className="hint">Geçmiş tutulmaz. Öğrettiğin her bilgi hemen ağırlıklara işlenir, gerisi uykuda.</p>
+        <p className="hint">
+          Yalnızca son soru ve cevap görünür: konuşma Ember'in beyninde birikir. Öğrettiğin her bilgi hemen
+          ağırlıklara işlenir, gerisi uykuda.
+        </p>
       </aside>
 
       {showMind && <MindView start={showMind} onClose={() => setShowMind(false)} />}
+      {s && (needsSetup || setupOpen) && (
+        <Setup
+          state={s}
+          onDone={() => {
+            setSetupOpen(false);
+            setSetupLater(true);
+          }}
+          onLater={s.setup.awaiting ? undefined : () => {
+            setSetupOpen(false);
+            setSetupLater(true);
+          }}
+        />
+      )}
     </main>
   );
 }

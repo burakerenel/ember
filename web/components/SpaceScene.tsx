@@ -179,7 +179,13 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(50, el.clientWidth / el.clientHeight, 0.1, 500);
-    camera.position.set(0, 0.2, 9);
+    camera.position.set(0, 0.2, 13);
+    // Ember sits in the upper part of the screen: what it thinks and says is written under it
+    const frame = () => {
+      const w = el.clientWidth, h = el.clientHeight;
+      camera.setViewOffset(w, h, 0, Math.round(h * 0.2), w, h);
+    };
+    frame();
 
     // --- background ---------------------------------------------------------
     const stars = makeStars(7000);
@@ -321,6 +327,7 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
     };
     const onResize = () => {
       camera.aspect = el.clientWidth / el.clientHeight;
+      frame();
       camera.updateProjectionMatrix();
       renderer.setSize(el.clientWidth, el.clientHeight);
     };

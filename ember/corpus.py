@@ -3,7 +3,7 @@
 A brain born from scratch knows no words at all. Like a baby it first needs to
 hear a lot of simple language before anything you teach it can mean more than
 a sound to repeat. This module makes an endless stream of short, simple
-Turkish and English sentences and little dialogues (the "parents talking"),
+Turkish, English or German sentences and little dialogues (the "parents talking"),
 offline and without downloads.
 
 For a richer childhood, point ``EMBER_CORPUS`` at a folder of ``.txt`` files
@@ -61,22 +61,54 @@ EN_DIALOG = [("Hello!", "Hello!"), ("How are you?", "I am fine, thank you."), ("
              ("Do you know this?", "I don't know. Will you teach me?")]
 
 
+# --- German ---------------------------------------------------------------------
+DE_PEOPLE = ["Max", "Lena", "Paul", "Mia", "Ben", "Anna", "der Junge", "das Mädchen", "Mama", "Papa",
+             "der Hund", "die Katze", "ein kleiner Vogel", "Oma", "Opa"]
+# whole inflected phrases: "<who> hat <object> <done>."
+DE_DOES = [("den Ball", ["geworfen", "gefangen", "gefunden", "gemocht"]),
+           ("einen Apfel", ["gegessen", "gewaschen", "gepflückt"]),
+           ("ein Buch", ["gelesen", "geöffnet", "gefunden"]), ("die Milch", ["getrunken", "verschüttet"]),
+           ("die Tür", ["geöffnet", "geschlossen"]), ("ein Bild", ["gemalt", "gezeigt"]),
+           ("ein Lied", ["gesungen", "gehört"]), ("ein Spielzeug", ["gefunden", "versteckt", "geteilt"])]
+DE_PLACES = ["nach Hause", "in den Park", "zur Schule", "ans Meer", "nach draußen", "ins Bett", "in den Laden"]
+DE_GO_VERBS = ["gegangen", "gelaufen", "gerannt"]
+DE_FACTS = ["Der Himmel ist blau.", "Die Sonne ist heiß.", "Schnee ist kalt.", "Gras ist grün.",
+            "Katzen sagen miau.", "Hunde bellen.", "Vögel fliegen.", "Fische schwimmen.", "Die Nacht ist dunkel.",
+            "Am Morgen geht die Sonne auf.", "Wasser ist nass.", "Feuer brennt.", "Eins, zwei, drei, vier, fünf.",
+            "Äpfel sind rot.", "Bananen sind gelb.", "Wir schlafen in der Nacht.",
+            "Vor dem Essen waschen wir die Hände.", "Freunde helfen einander.", "Babys werden groß.",
+            "Bäume wachsen.", "Es regnet.", "Der Mond scheint in der Nacht.", "Die Sterne sind weit weg.",
+            "Ich denke.", "Du sprichst.", "Wir lernen."]
+DE_FEEL = ["froh", "traurig", "müde", "neugierig", "ruhig", "aufgeregt", "hungrig", "schläfrig"]
+DE_DIALOG = [("Hallo!", "Hallo!"), ("Wie geht es dir?", "Mir geht es gut, danke."),
+             ("Guten Morgen.", "Guten Morgen!"), ("Gute Nacht.", "Gute Nacht."), ("Danke.", "Bitte."),
+             ("Welche Farbe hat der Himmel?", "Der Himmel ist blau."), ("Was sagen Katzen?", "Katzen sagen miau."),
+             ("Wie ist Schnee?", "Schnee ist kalt."), ("Wie viel ist eins plus eins?", "Zwei."),
+             ("Wie viel ist zwei plus zwei?", "Vier."), ("Tschüss.", "Tschüss!"),
+             ("Was machst du?", "Ich lerne."), ("Bist du müde?", "Ein bisschen."),
+             ("Hast du geschlafen?", "Ja, ich habe geschlafen."),
+             ("Weißt du das?", "Ich weiß es nicht. Bringst du es mir bei?")]
+
+DIALOG = {"tr": TR_DIALOG, "en": EN_DIALOG, "de": DE_DIALOG}
+
+
 def _cap(s: str) -> str:
     return s[0].upper() + s[1:] if s else s
 
 
-def sentence(rng: random.Random) -> str:
-    r = rng.random()
-    if r < 0.5:  # Turkish
-        k = rng.random()
-        if k < 0.35:
-            obj, verbs = rng.choice(TR_DOES)
-            return f"{_cap(rng.choice(TR_PEOPLE))} {obj} {rng.choice(verbs)}."
-        if k < 0.55:
-            return f"{_cap(rng.choice(TR_PEOPLE))} {rng.choice(TR_GOES)} {rng.choice(TR_GO_VERBS)}."
-        if k < 0.7:
-            return f"{_cap(rng.choice(TR_PEOPLE))} bugün çok {rng.choice(TR_FEEL)}."
-        return rng.choice(TR_FACTS)
+def _turkish(rng: random.Random) -> str:
+    k = rng.random()
+    if k < 0.35:
+        obj, verbs = rng.choice(TR_DOES)
+        return f"{_cap(rng.choice(TR_PEOPLE))} {obj} {rng.choice(verbs)}."
+    if k < 0.55:
+        return f"{_cap(rng.choice(TR_PEOPLE))} {rng.choice(TR_GOES)} {rng.choice(TR_GO_VERBS)}."
+    if k < 0.7:
+        return f"{_cap(rng.choice(TR_PEOPLE))} bugün çok {rng.choice(TR_FEEL)}."
+    return rng.choice(TR_FACTS)
+
+
+def _english(rng: random.Random) -> str:
     k = rng.random()
     if k < 0.35:
         obj, verbs = rng.choice(EN_DOES)
@@ -88,11 +120,35 @@ def sentence(rng: random.Random) -> str:
     return rng.choice(EN_FACTS)
 
 
+def _german(rng: random.Random) -> str:
+    k = rng.random()
+    if k < 0.35:
+        obj, verbs = rng.choice(DE_DOES)
+        return f"{_cap(rng.choice(DE_PEOPLE))} hat {obj} {rng.choice(verbs)}."
+    if k < 0.55:
+        return f"{_cap(rng.choice(DE_PEOPLE))} ist {rng.choice(DE_PLACES)} {rng.choice(DE_GO_VERBS)}."
+    if k < 0.7:
+        return f"{_cap(rng.choice(DE_PEOPLE))} ist heute sehr {rng.choice(DE_FEEL)}."
+    return rng.choice(DE_FACTS)
+
+
+SENTENCE = {"tr": _turkish, "en": _english, "de": _german}
+
+
+def sentence(rng: random.Random, lang: str | None = None) -> str:
+    """One simple sentence in ``lang``. With no language chosen: Turkish or English, half and half."""
+    if lang in SENTENCE:
+        return SENTENCE[lang](rng)
+    return _turkish(rng) if rng.random() < 0.5 else _english(rng)
+
+
 class Corpus:
     """Endless simple language: ``sample()`` gives (prompt, answer); prompt "" means plain text."""
 
-    def __init__(self, seed: int = 0, folder: str | Path | None = None, max_lines: int = 200_000):
+    def __init__(self, seed: int = 0, folder: str | Path | None = None, max_lines: int = 200_000,
+                 lang: str | None = None):
         self.rng = random.Random(seed)
+        self.lang = lang                     # the language Ember grows up in; None = never chosen
         self.lines: list[str] = []
         if folder:
             for f in sorted(Path(folder).glob("*.txt")):
@@ -107,18 +163,20 @@ class Corpus:
     def text(self) -> str:
         if self.lines and self.rng.random() < 0.5:
             return self.rng.choice(self.lines)
-        return " ".join(sentence(self.rng) for _ in range(self.rng.randint(1, 4)))
+        return " ".join(sentence(self.rng, self.lang) for _ in range(self.rng.randint(1, 4)))
 
     def sample(self) -> tuple[str, str]:
         if self.rng.random() < 0.3:
-            return self.rng.choice(TR_DIALOG + EN_DIALOG)
+            return self.rng.choice(DIALOG.get(self.lang) or TR_DIALOG + EN_DIALOG)
         return "", self.text()
 
     @staticmethod
     def vocabulary_text() -> list[str]:
         """Text for building the newborn's tokenizer (every word it will hear early on)."""
         rng = random.Random(7)
-        out = [sentence(rng) for _ in range(4000)]
-        out += [f"User: {q}\nAssistant: {a}\n" for q, a in TR_DIALOG + EN_DIALOG] * 5
-        out += [" ".join(TR_PEOPLE + EN_PEOPLE + TR_FEEL + EN_FEEL)] * 5
+        # every language it may be brought up in: the tokenizer is built before the language is chosen
+        out = [sentence(rng, lang) for lang in ("tr", "en", "de") for _ in range(2000)]
+        dialogs = TR_DIALOG + EN_DIALOG + DE_DIALOG
+        out += [f"User: {q}\nAssistant: {a}\n" for q, a in dialogs] * 5
+        out += [" ".join(TR_PEOPLE + EN_PEOPLE + DE_PEOPLE + TR_FEEL + EN_FEEL + DE_FEEL)] * 5
         return out

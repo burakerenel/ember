@@ -497,3 +497,66 @@ def test_exploring_is_a_state_and_calm_makes_it_likelier(client):
     assert rt.wants_to_explore() < calm                  # uneasy: it does not wander
     from ember.activity import EXPLORING, TRANSITIONS
     assert EXPLORING in TRANSITIONS["awake"]
+
+
+# --- setup: language, name, gender ------------------------------------------------
+def _learned(rt, seconds=5.0):
+    """What the mind was taught, once the lesson given at setup has been pressed in."""
+    end = time.time() + seconds
+    while time.time() < end and not rt.mind.learned:
+        time.sleep(0.02)
+    time.sleep(0.1)
+    return {a for _, a in rt.mind.learned}
+
+
+def test_a_newborn_waits_for_setup_then_lives_in_one_language(client):
+    rt = client.app.state.ember
+    s = client.get("/api/state").json()
+    assert s["setup"] == {"done": False, "awaiting": True, "language": None, "gender": None}
+    rt.life.dna.born_at -= 5000                        # it waited a while before anyone named it
+    assert client.post("/api/setup", json={"language": "xx"}).status_code == 400
+    r = client.post("/api/setup", json={"language": "de", "name": "  Nova ", "gender": "girl"}).json()
+    assert r == {"ok": True, "name": "Nova", "language": "de", "gender": "girl"}
+    s = client.get("/api/state").json()
+    assert s["name"] == "Nova" and s["setup"] == {"done": True, "awaiting": False, "language": "de", "gender": "girl"}
+    assert s["age"]["total_days"] == 0                 # its life starts when it is named
+    assert {"Ich heiße Nova.", "Ich bin ein Mädchen."} <= _learned(rt)
+    # from now on everything it hears is German
+    turkish, english = set("ığşİ"), {"the", "is", "What", "How"}
+    for _ in range(200):
+        for q, a in (rt.corpus.sample(), rt.knowledge.sample(12)):
+            assert not turkish & set(q + a) and not english & set((q + " " + a).split())
+    assert all(a.endswith("Jahre alt.") for _, _, a in __import__("ember.knowledge").knowledge.age_lessons(3, "de"))
+
+
+def test_setup_keeps_an_older_ember_and_its_age(tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from ember.server import create_app
+    cfg = Config(home=tmp_path / "home", seconds_per_day=60.0)
+    with TestClient(create_app(cfg, mind_factory=FakeMind, start=False, tutor_factory=FakeTutor)) as c:
+        rt = c.app.state.ember
+        rt.life.dna.born_at -= 60 * 365 * 3            # three years old, from before the setup existed
+        rt.life.clock.born_at = rt.life.dna.born_at
+        rt.life.dna.save(cfg.home / f"dna_{rt.life.dna.fingerprint}.json")
+        rt.name, rt.awaiting_setup = "Ember", False
+        rt._save_state()
+        state = json.loads((cfg.home / "current.json").read_text())
+        for k in ("language", "gender", "setup", "awaiting_setup"):
+            state.pop(k)                               # what an older current.json looks like
+        (cfg.home / "current.json").write_text(json.dumps(state))
+    with TestClient(create_app(cfg, mind_factory=FakeMind, start=False, tutor_factory=FakeTutor)) as c:
+        s = c.get("/api/state").json()
+        assert s["setup"] == {"done": False, "awaiting": False, "language": None, "gender": None}
+        assert s["name"] == "Ember" and s["age"]["years"] == 3
+        c.post("/api/setup", json={"language": "tr", "gender": "boy"})
+        s = c.get("/api/state").json()
+        assert s["name"] == "Ember" and s["age"]["years"] == 3 and s["setup"]["language"] == "tr"
+        assert "Ben bir erkeğim." in _learned(c.app.state.ember)
+
+
+def test_thoughts_split_in_every_language():
+    from ember.server import split_thought
+    assert split_thought("Thought: 3 + 4 = 7. Answer: 7") == ("3 + 4 = 7.", "7")
+    assert split_thought("Gedanke: 3 + 4 = 7. Antw") == ("3 + 4 = 7.", "")
+    assert split_thought("Ged") == ("", "")
