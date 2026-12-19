@@ -69,10 +69,6 @@ export default function Home() {
     };
   }, []);
 
-  const interrupt = useCallback(async () => {
-    await fetch("/api/interrupt", { method: "POST" }).catch(() => undefined);
-  }, []);
-
   const send = useCallback(async () => {
     const prompt = text.trim();
     if (!prompt) return;
@@ -127,10 +123,6 @@ export default function Home() {
       if (abortRef.current === ctrl) setStreaming(false);
     }
   }, [text]);
-
-  const stop = useCallback(() => {
-    interrupt();
-  }, [interrupt]);
 
   const s = state;
   const PHASE_TR = { sending: "gönderiliyor…", listening: "dinliyor, birazdan bakacak", thinking: "düşünüyor…", answered: "cevapladı" };
@@ -281,12 +273,6 @@ export default function Home() {
         <div className="buttons">
           <button onClick={send} disabled={!text.trim() || offline}>
             Gönder
-          </button>
-          <button className="ghost" onClick={stop} disabled={!streaming}>
-            Durdur
-          </button>
-          <button className="ghost" onClick={() => fetch("/api/sleep", { method: "POST" })} disabled={!s || s.asleep}>
-            Uyut
           </button>
           <button className="ghost" onClick={() => setShowMind("map")} disabled={!s}>
             Zihin

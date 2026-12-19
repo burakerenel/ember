@@ -267,7 +267,7 @@ Each night, before the traces are trained in:
 3. **Grow.** If crowding is above `growth_threshold`, pruned slots are reborn first, then every layer gets `growth_share` more neurons, up to `width_limit` times its birth width; after that it grows new layers on top (up to `depth_limit`). New neurons start with zero outgoing weights, so growing changes nothing it already says. Each growth is a new version: **V2, V3...**
 4. **Modulation.** The grown part is turned up by octopamine: an aroused Ember leans on what it learned later.
 
-In the interface, the **Zihin** window (Ember Info) has a **Sinek beyni** (fly brain) tab that draws every neuron by layer: the innate core in amber, grown neurons in magenta, each one lighting up as it fires while Ember answers, pruned ones hollow, and where the newest lessons landed. The last night's crowding, pruning, growth and grooming order are listed beside it.
+In the interface, the **Zihin** window (Ember Info) has a **Sinek beyni** (fly brain) tab that draws every neuron. The neurons it was born with are drawn as a fruit fly's brain seen from the front: the layers are laid over the fly's brain regions in the order a signal passes through them, from the optic and antennal lobes through the mushroom bodies to the zone under the gullet (a picture, not anatomy). What grew later is drawn beside it, a band per layer. The innate core is amber, grown neurons magenta, each one lights up as it fires while Ember answers, pruned ones are hollow, and the neurons the newest lessons landed on can be lit. The last night's crowding, pruning, growth and grooming order are listed under it.
 
 ## Architecture
 
@@ -314,7 +314,18 @@ web/             Next.js + Three.js space interface
 - The ring around it is sleep pressure; the sun/moon orbiting it is the inner clock.
 - On the right is a single prompt box. There is no conversation view and no history: each prompt is the whole context, so whatever Ember knows has to be in its weights. While you type, it smells the draft and hears your rhythm; the draft is not stored.
 - On the left: its chemicals, temperature, hunger, scent and rhythm, the compound eye's facets, its wish to explore and what it is keeping away from, and a small live view of its brain.
-- **Zihin** (Ember Info) opens its mind: the concept map (words placed by its own vectors) and the fly brain (every neuron, live). Clicking the small brain on the left opens the fly brain directly.
+- **Zihin** (Ember Info) opens its mind: the concept map (words placed by its own vectors), the thought flow (the signal each layer carries while it thinks) and the fly brain (every neuron, live). The map and the brain zoom with the wheel or a pinch and move by dragging. Clicking the small brain on the left opens the fly brain directly.
+- There are no buttons to stop Ember or put it to sleep: it sleeps and wakes by its own sleep pressure. (`POST /api/sleep` and `POST /api/interrupt` are still there for scripts.)
+
+The pictures below were taken with sample data, to show the layout.
+
+![The space interface: Ember in the middle, its state on the left with the small fly brain, the prompt box on the right.](docs/ui-space.jpg)
+
+![The fly brain: the neurons Ember was born with drawn as a fruit fly's brain, and what grew later beside it.](docs/ui-fly-brain.jpg)
+
+![The concept map: the words Ember knows, placed by its own vectors, with zoom buttons.](docs/ui-concept-map.jpg)
+
+![The thought flow: one strip per layer, lighting up as Ember thinks.](docs/ui-thought-flow.jpg)
 
 **What to expect.** A newborn brain learns slowly and by rote at first: it answers what it was taught, but its sentences beyond that are shaky. It gets better with longer runs, and much faster on a GPU. A pretrained base model (`EMBER_BASE_MODEL=HuggingFaceTB/SmolLM2-135M`) talks better from the start but is not born from zero, and does not grow.
 
