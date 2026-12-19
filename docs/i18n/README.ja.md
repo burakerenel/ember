@@ -19,7 +19,7 @@ Ember は一つの実験です。小さな言語モデルが一度だけ訓練�
 | **生まれたての脳** | ランダムな重みと独自のトークナイザーを持つ、ごく小さな言語モデル（約 4M パラメータ）。生まれたときは何も知りません。環境変数 1 つで、[SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M) のような事前学習済みモデルを代わりに使うこともできます。 |
 | **親** | 小さな instruct モデル（デフォルトは [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct)）がすべてのメッセージを読み、そこに含まれるあらゆる事実を理解してレッスンに変え、Ember がお腹をすかせたときに尋ねる質問に答えます。キーワードのルールはありません。 |
 | **DNA と遺伝子** | 誕生時に CPU のタイミングのゆらぎから採取されるシード。そこからすべての遺伝子が引かれます：心拍、睡眠、化学物質の半減期、感覚の配線、大胆さ、脳の育ち方。約 200 の遺伝子があり、どれもコード内の定数ではありません。 |
-| **年齢** | 実時間に従います（デフォルト：1 日 = 60 秒）。33 歳までは時間がゆっくり進み、その後はどんどん速くなります。 |
+| **年齢** | 実時間に従います（デフォルト：1 日 = 60 秒）。 |
 | **感覚** | 触覚（メッセージ）、味覚（新しい知識が栄養になるか、それとも矛盾するか）、嗅覚と聴覚（送信する前の、入力中の内容）、温度（実際の CPU/GPU の熱）、そして複眼（あなたが書く内容の意味がどう動くか）。 |
 | **化学** | ドーパミン、オクトパミン、不安：あらゆる感覚が、学習される 1 つの配線層を通じて届くダイヤルです。 |
 | **空腹** | 時間と労力とともに高まる衝動。お腹がすくと、自分で組み立てた質問を親に尋ね、報酬はどれだけ迷いが減ったかです。 |
@@ -66,7 +66,7 @@ flowchart TD
     REWIRE --> AWAKE
 
     AWAKE -.->|"眠る前のクラッシュ"| LOST["その日の痕跡は失われる（意図的）"]
-    AWAKE --> AGING["老化：33 歳を過ぎると時間が速くなる"]
+    AWAKE --> AGING["老化"]
     AGING --> DEATH["死：系譜ファイルは残る"]
     DEATH -.-> REPRO["繁殖 / 遺伝：まだ決まっていない"]
 ```
@@ -132,7 +132,7 @@ Ember の生物としての性質を表す数値はすべて遺伝子です：�
 | 固定されているもの | 理由 |
 |---|---|
 | 種の第一世代の範囲 | 進化には出発点が必要です。範囲は最初の個体がどこから来るかであって、彼らが何であるかではありません。 |
-| Ember の 1 日あたり 60 秒、33 歳まではゆっくり | シミュレーションの速さ。一生があなたの数時間に収まるようにするためです。 |
+| Ember の 1 日あたり 60 秒 | シミュレーションの速さ。一生があなたの数時間に収まるようにするためです。 |
 | ポート、モデル名、ファイルパス、学習率の基準値、バッチあたりのエポック数、答えの長さ | 生物学ではなく、エンジニアリングです。 |
 | 生まれたての脳の大きさ | 成長の出発点。どう育つかは遺伝で決まります。 |
 | 1 晩にリプレイする答えは最大 24、重みのクリッピングは ±5、探索時の候補は 8 | 1 回の実行でノート PC を壊さないための安全柵です。 |
@@ -294,7 +294,7 @@ ember/
   knowledge.py   age-appropriate lessons with a line of reasoning
   tutor.py       the parent model: turns messages into lessons, answers Ember's questions
   teach.py       hands what you write to the parent
-  clock.py       wall-clock age, slow until 33 and faster after
+  clock.py       wall-clock age
   mood.py        stress, sadness, joy, loneliness -> a mood label
   life.py        the loop
   journal.py     Ember's own log, one readable line per thing that happens to it
@@ -372,9 +372,6 @@ pytest -q
 |---|---|---|
 | `EMBER_MODE` | `dev` | `dev` は DNA シードを保持し、`life` は破棄する |
 | `EMBER_SECONDS_PER_DAY` | `60` | 若いうちの Ember の 1 日あたりの実秒数（`EMBER_SECONDS_PER_YEAR` も引き続き使え、こちらが優先） |
-| `EMBER_PRIME_AGE` | `33` | これを過ぎると時間が速くなる年齢 |
-| `EMBER_TIME_ACCEL` | `0.1` | 速度 = 1 + accel x (年齢 - 盛りの年齢)：43 歳で x2、53 歳で x3 |
-| `EMBER_MAX_TIME_SPEED` | `10` | 時間の速さの上限 |
 | `EMBER_LEARN_EPOCHS` / `EMBER_LEARN_LR` | `6` / `1e-3` | レッスンのバッチごとの訓練 |
 | `EMBER_BASE_MODEL` | `newborn` | `newborn` はゼロから脳を構築する。または任意の Hugging Face の因果言語モデル、例：`HuggingFaceTB/SmolLM2-135M` |
 | `EMBER_BRAIN_SIZE` | `tiny` | 生まれたての脳の大きさ：`tiny`（~4M）、`small`、`medium` |

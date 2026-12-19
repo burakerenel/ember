@@ -19,10 +19,7 @@ services:
       - ember-data:/data         # DNA, grown weights, memories, model cache: survives restarts
     environment:
       EMBER_MODE: dev            # "life" discards the DNA seed: unrepeatable individuals
-      EMBER_SECONDS_PER_DAY: 60  # one Ember day per real minute until 33, faster after
-      EMBER_PRIME_AGE: 33
-      EMBER_TIME_ACCEL: 0.1      # at 43 time runs x2, at 53 x3 ... up to EMBER_MAX_TIME_SPEED
-      EMBER_MAX_TIME_SPEED: 10
+      EMBER_SECONDS_PER_DAY: 60  # one Ember day per real minute
       EMBER_BASE_MODEL: newborn  # a brain born from zero; or a Hugging Face model, e.g. HuggingFaceTB/SmolLM2-135M
       EMBER_BRAIN_SIZE: tiny     # newborn size: tiny (~4M), small, medium
       EMBER_TUTOR_MODEL: Qwen/Qwen2.5-0.5B-Instruct  # the parent that reads your messages; "none" to turn off

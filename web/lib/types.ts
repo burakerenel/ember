@@ -25,9 +25,6 @@ export interface EmberState {
   days_lived: number;
   day_phase: number;
   is_night: boolean;
-  time_speed: number;
-  time_pressure: number;
-  prime_age: number;
   stage: string;
   bpm: number;
   stress: number;

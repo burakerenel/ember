@@ -19,7 +19,7 @@ Ember는 하나의 실험입니다. 작은 언어 모델이 한 번 훈련되고
 | **갓 태어난 뇌** | 무작위 가중치와 자신만의 토크나이저를 가진 아주 작은 언어 모델(약 4M 파라미터). 태어날 때는 아무것도 모릅니다. 환경 변수 하나로 [SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M) 같은 사전 학습 모델을 대신 쓸 수도 있습니다. |
 | **부모** | 작은 instruct 모델(기본값 [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct))이 모든 메시지를 읽고, 그 안의 어떤 사실이든 이해해 수업으로 바꾸며, Ember가 배고플 때 던지는 질문에 답합니다. 키워드 규칙은 없습니다. |
 | **DNA와 유전자** | 태어날 때 CPU 타이밍 지터에서 거둬들인 시드. 모든 유전자가 여기서 뽑힙니다: 심박, 수면, 화학 물질의 반감기, 감각이 어떻게 연결되는지, 얼마나 대담한지, 뇌가 어떻게 자라는지. 약 200개의 유전자가 있고, 그중 어느 것도 코드 속 상수가 아닙니다. |
-| **나이** | 실제 시계를 따릅니다(기본값: 1일 = 60초). 33세까지는 시간이 천천히 흐르고, 그 뒤로는 점점 더 빨라집니다. |
+| **나이** | 실제 시계를 따릅니다(기본값: 1일 = 60초). |
 | **감각** | 촉각(메시지), 미각(새 지식이 영양이 되는지 아니면 모순되는지), 후각과 청각(보내기 전에 입력 중인 내용), 온도(실제 CPU/GPU 열), 그리고 겹눈(당신이 쓰는 글의 의미가 어떻게 움직이는지). |
 | **화학** | 도파민, 옥토파민, 불안: 모든 감각이 학습되는 하나의 연결층을 거쳐 닿는 다이얼입니다. |
 | **배고픔** | 시간과 노력에 따라 쌓이는 충동. 배가 고프면 스스로 만든 질문을 부모에게 던지고, 보상은 확신하지 못하던 정도가 얼마나 줄었는가입니다. |
@@ -66,7 +66,7 @@ flowchart TD
     REWIRE --> AWAKE
 
     AWAKE -.->|"잠들기 전 충돌"| LOST["그날의 흔적은 사라짐 (의도된 것)"]
-    AWAKE --> AGING["노화: 33세 이후 시간이 빨라짐"]
+    AWAKE --> AGING["노화"]
     AGING --> DEATH["죽음: 혈통 파일은 남음"]
     DEATH -.-> REPRO["번식 / 유전: 아직 정하지 않음"]
 ```
@@ -132,7 +132,7 @@ Ember의 생물학적 특성을 나타내는 모든 숫자는 유전자입니다
 | 고정된 것 | 이유 |
 |---|---|
 | 종의 첫 세대 범위 | 진화에는 출발점이 필요합니다. 범위는 첫 개체들이 어디서 오는지이지, 그들이 무엇인지가 아닙니다. |
-| Ember의 하루당 60초, 33세까지는 느리게 | 시뮬레이션의 속도로, 한 생애가 당신의 몇 시간 안에 들어가도록 합니다. |
+| Ember의 하루당 60초 | 시뮬레이션의 속도로, 한 생애가 당신의 몇 시간 안에 들어가도록 합니다. |
 | 포트, 모델 이름, 파일 경로, 학습률 기본값, 배치당 에포크 수, 답변 길이 | 생물학이 아니라 엔지니어링입니다. |
 | 갓 태어난 뇌의 크기 | 성장이 시작되는 지점입니다. 어떻게 자라는지는 유전으로 정해집니다. |
 | 하룻밤에 재생하는 답변은 최대 24개, 가중치 클리핑은 ±5, 탐색 시 후보 8개 | 한 번의 실행이 노트북을 망가뜨리지 않도록 하는 안전 장치입니다. |
@@ -294,7 +294,7 @@ ember/
   knowledge.py   age-appropriate lessons with a line of reasoning
   tutor.py       the parent model: turns messages into lessons, answers Ember's questions
   teach.py       hands what you write to the parent
-  clock.py       wall-clock age, slow until 33 and faster after
+  clock.py       wall-clock age
   mood.py        stress, sadness, joy, loneliness -> a mood label
   life.py        the loop
   journal.py     Ember's own log, one readable line per thing that happens to it
@@ -372,9 +372,6 @@ pytest -q
 |---|---|---|
 | `EMBER_MODE` | `dev` | `dev`는 DNA 시드를 유지하고, `life`는 버린다 |
 | `EMBER_SECONDS_PER_DAY` | `60` | 어릴 때 Ember의 하루에 해당하는 실제 초(`EMBER_SECONDS_PER_YEAR`도 여전히 동작하며 우선한다) |
-| `EMBER_PRIME_AGE` | `33` | 이 나이 이후로 시간이 빨라진다 |
-| `EMBER_TIME_ACCEL` | `0.1` | 속도 = 1 + accel x (나이 - 전성기 나이): 43세에 x2, 53세에 x3 |
-| `EMBER_MAX_TIME_SPEED` | `10` | 시간이 흐를 수 있는 속도의 상한 |
 | `EMBER_LEARN_EPOCHS` / `EMBER_LEARN_LR` | `6` / `1e-3` | 수업 배치당 훈련 |
 | `EMBER_BASE_MODEL` | `newborn` | `newborn`은 0에서 뇌를 만든다; 또는 아무 Hugging Face 인과 언어 모델, 예: `HuggingFaceTB/SmolLM2-135M` |
 | `EMBER_BRAIN_SIZE` | `tiny` | 갓 태어난 뇌의 크기: `tiny`(~4M), `small`, `medium` |

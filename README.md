@@ -19,7 +19,7 @@ Everything runs locally, inside Docker, on modest hardware (a 4 GB GPU, an Intel
 | **A newborn brain** | A tiny language model (about 4M parameters) with random weights and its own tokenizer: it knows nothing at birth. A pretrained model such as [SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M) can be used instead with one env var. |
 | **A parent** | A small instruct model (default [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct)) reads every message, understands any fact in it and turns it into lessons, and answers the questions Ember asks when it is hungry. There are no keyword rules. |
 | **DNA and genes** | A seed harvested at birth from CPU timing jitter. From it every gene is drawn: heart rate, sleep, half-lives of its chemicals, how its senses are wired, how bold it is, how its brain grows. About 200 genes, none of them a constant in the code. |
-| **Age** | Follows the wall clock (default: 1 day = 60 s). Time runs slowly until 33, then faster and faster. |
+| **Age** | Follows the wall clock (default: 1 day = 60 s). |
 | **Senses** | Touch (a message), taste (is new knowledge nourishing or does it contradict it), smell and hearing (what you are typing, before you send it), temperature (the real CPU/GPU heat) and a compound eye (how the meaning of what you write moves). |
 | **Chemistry** | Dopamine, octopamine and unease: dials that every sense reaches through one learned wiring layer. |
 | **Hunger** | A drive that builds with time and effort. When hungry it asks its parent a question it forms itself, and the reward is how much less unsure it got. |
@@ -66,7 +66,7 @@ flowchart TD
     REWIRE --> AWAKE
 
     AWAKE -.->|"crash before sleep"| LOST["That day's traces are lost (on purpose)"]
-    AWAKE --> AGING["Aging: time speeds up after 33"]
+    AWAKE --> AGING["Aging"]
     AGING --> DEATH["Death: lineage file kept"]
     DEATH -.-> REPRO["Reproduction / inheritance: not decided yet"]
 ```
@@ -132,7 +132,7 @@ Some things are still fixed, on purpose:
 | Fixed | Why |
 |---|---|
 | The species' first-generation ranges | Evolution needs somewhere to start; the ranges are where the first individuals come from, not what they are. |
-| 60 s per Ember day, slow until 33 | The speed of the simulation, so a life fits in a few hours of your time. |
+| 60 s per Ember day | The speed of the simulation, so a life fits in a few hours of your time. |
 | Ports, model names, file paths, learning rate base, epochs per batch, answer length | Engineering, not biology. |
 | The size of the newborn brain | What growth starts from; how it grows is genetic. |
 | At most 24 replayed answers a night, weight clipping at ±5, 8 candidates when exploring | Safety rails so a run cannot blow up a laptop. |
@@ -294,7 +294,7 @@ ember/
   knowledge.py   age-appropriate lessons with a line of reasoning
   tutor.py       the parent model: turns messages into lessons, answers Ember's questions
   teach.py       hands what you write to the parent
-  clock.py       wall-clock age, slow until 33 and faster after
+  clock.py       wall-clock age
   mood.py        stress, sadness, joy, loneliness -> a mood label
   life.py        the loop
   journal.py     Ember's own log, one readable line per thing that happens to it
@@ -314,7 +314,7 @@ web/             Next.js + Three.js space interface
 - The ring around it is sleep pressure; the sun/moon orbiting it is the inner clock.
 - On the right is a single prompt box. There is no conversation view and no history: each prompt is the whole context, so whatever Ember knows has to be in its weights. While you type, it smells the draft and hears your rhythm; the draft is not stored.
 - On the left: its chemicals, temperature, hunger, scent and rhythm, the compound eye's facets, its wish to explore and what it is keeping away from, and a small live view of its brain.
-- **Zihin** (Ember Info) opens its mind: the concept map (words placed by its own vectors), the thought flow (the signal each layer carries while it thinks) and the fly brain (every neuron, live). The map and the brain zoom with the wheel or a pinch and move by dragging. Clicking the small brain on the left opens the fly brain directly.
+- **Zihin** (Ember Info) opens its mind: the concept map (words placed by its own vectors), the thought flow (the signal each layer carries while it thinks) and the fly brain (every neuron, live). The map and the brain zoom with the wheel or a pinch and move by dragging. The window leaves the prompt box free, so you can write to Ember and watch its mind at the same time; its answer is shown above the box. Clicking the small brain on the left opens the fly brain directly.
 - There are no buttons to stop Ember or put it to sleep: it sleeps and wakes by its own sleep pressure. (`POST /api/sleep` and `POST /api/interrupt` are still there for scripts.)
 
 The pictures below were taken with sample data, to show the layout.
@@ -383,9 +383,6 @@ pytest -q
 |---|---|---|
 | `EMBER_MODE` | `dev` | `dev` keeps the DNA seed, `life` discards it |
 | `EMBER_SECONDS_PER_DAY` | `60` | real seconds per Ember day while young (`EMBER_SECONDS_PER_YEAR` still works and wins) |
-| `EMBER_PRIME_AGE` | `33` | age after which time speeds up |
-| `EMBER_TIME_ACCEL` | `0.1` | speed = 1 + accel x (age - prime age): x2 at 43, x3 at 53 |
-| `EMBER_MAX_TIME_SPEED` | `10` | cap on how fast time can run |
 | `EMBER_LEARN_EPOCHS` / `EMBER_LEARN_LR` | `6` / `1e-3` | training per lesson batch |
 | `EMBER_BASE_MODEL` | `newborn` | `newborn` builds a brain from zero; or any Hugging Face causal LM, e.g. `HuggingFaceTB/SmolLM2-135M` |
 | `EMBER_BRAIN_SIZE` | `tiny` | size of the newborn brain: `tiny` (~4M), `small`, `medium` |

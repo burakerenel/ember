@@ -141,10 +141,6 @@ export default function Home() {
             <dd>
               {s.age.years} yıl {s.age.days} gün
             </dd>
-            <dt>Zaman</dt>
-            <dd>
-              ×{s.time_speed.toFixed(2)} {s.age_years < s.prime_age ? `(${s.prime_age}'e kadar yavaş)` : "hızlanıyor"}
-            </dd>
             <dt>Saat</dt>
             <dd>
               {clockTime(s.day_phase)} {s.is_night ? "gece" : "gündüz"}
@@ -254,6 +250,17 @@ export default function Home() {
       )}
 
       <aside className="panel">
+        {/* with the mind open, what Ember says is shown here: the window covers the middle of the screen */}
+        {showMind && s && (
+          <div className="said" aria-live="polite">
+            <div className={`status status-${s.status}`}>
+              {s.status_label}
+              {s.learn_progress != null && ` ${pct(s.learn_progress)}`}
+            </div>
+            {shownThought && <p className="thought">düşünüyor: {shownThought}</p>}
+            {shownAnswer && <p className="answer">{shownAnswer}</p>}
+          </div>
+        )}
         <textarea
           value={text}
           onChange={(e) => {
@@ -274,8 +281,8 @@ export default function Home() {
           <button onClick={send} disabled={!text.trim() || offline}>
             Gönder
           </button>
-          <button className="ghost" onClick={() => setShowMind("map")} disabled={!s}>
-            Zihin
+          <button className="ghost" onClick={() => setShowMind(showMind ? false : "map")} disabled={!s}>
+            {showMind ? "Zihni kapat" : "Zihin"}
           </button>
         </div>
         {phase && <p className={`phase phase-${phase}`}>{PHASE_TR[phase]}</p>}

@@ -19,7 +19,7 @@ Her şey yerelde, Docker içinde, mütevazı donanımda çalışır (4 GB GPU, I
 | **Yeni doğan beyin** | Rastgele ağırlıklı, kendi tokenizer'ı olan minik bir dil modeli (yaklaşık 4M parametre): doğduğunda hiçbir şey bilmez. Bir ortam değişkeniyle onun yerine [SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M) gibi önceden eğitilmiş bir model kullanılabilir. |
 | **Ebeveyn** | Küçük bir talimat modeli (varsayılan [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct)) her mesajı okur, içindeki bilgiyi anlar ve derse çevirir, Ember acıktığında sorduğu soruları cevaplar. Anahtar kelime kuralı yok. |
 | **DNA ve genler** | Doğumda CPU zamanlama titreşiminden toplanan bir tohum. Her gen bundan çekilir: kalp atışı, uyku, kimyasallarının yarı ömrü, duyularının nasıl bağlandığı, ne kadar cesur olduğu, beyninin nasıl büyüdüğü. Yaklaşık 200 gen var, hiçbiri kodda sabit değil. |
-| **Yaş** | Duvar saatine göre ilerler (varsayılan: 1 gün = 60 sn). 33'e kadar zaman yavaş akar, sonra giderek hızlanır. |
+| **Yaş** | Duvar saatine göre ilerler (varsayılan: 1 gün = 60 sn). |
 | **Duyular** | Dokunma (bir mesaj), tat (yeni bilgi besleyici mi, inandığıyla mı çelişiyor), koku ve işitme (sen göndermeden önce yazdığın şey), sıcaklık (gerçek CPU/GPU ısısı) ve bileşik göz (yazdığının anlamının nasıl kaydığı). |
 | **Kimya** | Dopamin, oktopamin ve tedirginlik: her duyunun tek bir öğrenen bağlantı katmanından ulaştığı kadranlar. |
 | **Açlık** | Zamanla ve çabayla artan bir dürtü. Acıkınca ebeveynine kendi kurduğu bir soru sorar; ödül, ne kadar daha az emin olmadığıdır. |
@@ -66,7 +66,7 @@ flowchart TD
     REWIRE --> AWAKE
 
     AWAKE -.->|"uykudan önce çökme"| LOST["O günün izleri kaybolur (bilerek)"]
-    AWAKE --> AGING["Yaşlanma: 33'ten sonra zaman hızlanır"]
+    AWAKE --> AGING["Yaşlanma"]
     AGING --> DEATH["Ölüm: soy ağacı dosyası kalır"]
     DEATH -.-> REPRO["Üreme / kalıtım: henüz karar verilmedi"]
 ```
@@ -132,7 +132,7 @@ Bazı şeyler hâlâ sabit, bilerek:
 | Sabit | Neden |
 |---|---|
 | Türün ilk kuşak aralıkları | Evrimin bir yerden başlaması gerekir; aralıklar ilk bireylerin nereden geldiği, ne oldukları değil. |
-| Ember günü 60 sn, 33'e kadar yavaş | Simülasyonun hızı, bir ömür senin birkaç saatine sığsın diye. |
+| Ember günü 60 sn | Simülasyonun hızı, bir ömür senin birkaç saatine sığsın diye. |
 | Portlar, model adları, dosya yolları, temel öğrenme hızı, parti başına tur, cevap uzunluğu | Mühendislik, biyoloji değil. |
 | Yeni doğan beynin boyu | Büyümenin başladığı yer; nasıl büyüdüğü genetik. |
 | Gecede en çok 24 tekrar cevabı, ağırlıkların ±5'te kırpılması, keşifte 8 aday | Bir çalıştırma dizüstünü patlatmasın diye güvenlik rayları. |
@@ -294,7 +294,7 @@ ember/
   knowledge.py   yaşa uygun, bir satır düşünceli dersler
   tutor.py       ebeveyn model: mesajları derse çevirir, Ember'in sorularını cevaplar
   teach.py       yazdığını ebeveyne iletir
-  clock.py       duvar saati yaşı, 33'e kadar yavaş, sonra hızlı
+  clock.py       duvar saati yaşı
   mood.py        stres, üzüntü, sevinç, yalnızlık -> bir ruh hali
   life.py        döngü
   journal.py     Ember'in kendi günlüğü, başına gelen her şey için okunur bir satır

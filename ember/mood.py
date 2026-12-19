@@ -30,11 +30,11 @@ def loneliness(days_since_contact: float, genes: dict | None = None) -> float:
     return clamp(days_since_contact / g["lonely_days"])
 
 
-def mood(stress: float, sleep_pressure: float, time_pressure: float, lonely: float,
+def mood(stress: float, sleep_pressure: float, lonely: float,
          joy: float, asleep: bool, curiosity: float = 0.5, genes: dict | None = None,
          capacity: float | None = None) -> dict:
     g = genes or midpoint()
-    sadness = clamp(g["mood_lonely"] * lonely + g["mood_time"] * time_pressure - g["mood_joy"] * joy)
+    sadness = clamp(g["mood_lonely"] * lonely - g["mood_joy"] * joy)
     valence = clamp(joy + g["mood_curiosity"] * curiosity - sadness - g["mood_stress"] * stress, -1.0, 1.0)
     tired = 1.0 - capacity if capacity is not None else sleep_pressure
     arousal = clamp(stress + joy + curiosity * (1.0 - tired) - tired)

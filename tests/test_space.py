@@ -15,25 +15,14 @@ from ember.tutor import extract_json, grounded, to_understanding
 
 
 # --- clock ------------------------------------------------------------------
-def test_clock_is_wall_clock_and_slow_until_prime():
+def test_clock_is_wall_clock_and_steady():
     c = LifeClock(born_at=1000.0, seconds_per_day=60)
     assert c.age(1000.0 + 60 * 365) == pytest.approx(1.0)        # one year = 365 minutes
-    assert c.speed_at_age(10) == 1.0 and c.speed_at_age(33) == 1.0
-    assert c.speed_at_age(43) == pytest.approx(2.0)                 # twice as fast at 43
-    assert c.speed_at_age(500) == 10.0                              # capped
-
-
-def test_clock_speeds_up_after_prime_and_inverts():
-    c = LifeClock(born_at=0.0, seconds_per_day=1)
-    year = 365.0
-    young = c.age_at_elapsed(20 * year + year) - c.age_at_elapsed(20 * year)
-    old = c.age_at_elapsed(c.elapsed_for_age(60) + year) - 60
-    assert young == pytest.approx(1.0)
-    assert old > 2.5                                                # a real year feels like ~3.7 at 60
+    year = 60 * 365.0
+    # a year lasts the same at every age
+    assert c.age_at_elapsed(81 * year) - c.age_at_elapsed(80 * year) == pytest.approx(1.0)
     for a in (5, 33, 40, 70, 150):
         assert c.age_at_elapsed(c.elapsed_for_age(a)) == pytest.approx(a, rel=1e-9)
-    ages = [c.age_at_elapsed(e * year) for e in range(0, 120)]
-    assert all(b > a for a, b in zip(ages, ages[1:]))               # monotonic, continuous
 
 
 def test_clock_same_on_every_machine():
@@ -132,10 +121,10 @@ def test_questions_teach_nothing_and_no_tutor_means_plain_text():
 
 
 def test_mood_gets_sad_and_stressed_as_time_rushes():
-    young = mood(0.0, 0.3, 0.0, 0.0, 0.2, False)
-    old = mood(0.5, 0.3, 0.9, 0.5, 0.0, False)
+    young = mood(0.0, 0.3, 0.0, 0.2, False)
+    old = mood(0.5, 0.3, 0.5, 0.0, False)
     assert old["valence"] < young["valence"] and old["sadness"] > young["sadness"]
-    assert mood(0, 0, 0, 0, 0, True)["label"] == "uykuda"
+    assert mood(0, 0, 0, 0, True)["label"] == "uykuda"
 
 
 # --- web API ---------------------------------------------------------------------------
@@ -225,9 +214,9 @@ def _events(resp):
 
 def test_state_and_face(client):
     s = client.get("/api/state").json()
-    for k in ("age", "time_speed", "mood", "status_label", "sleep_pressure", "circadian", "capacity"):
+    for k in ("age", "mood", "status_label", "sleep_pressure", "circadian", "capacity"):
         assert k in s
-    assert s["time_speed"] == 1.0 and s["last_answer"] == ""
+    assert s["last_answer"] == ""
     r = client.get("/api/face.png?size=96")
     assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
 

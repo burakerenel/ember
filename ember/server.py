@@ -135,7 +135,7 @@ class EmberRuntime:
         self.last_question = ""
         self.last_contact: float = saved.get("last_contact", time.time())
         body = saved.get("body") or {}
-        ember_day = cfg.seconds_per_day / max(1.0, self.life.clock.speed())
+        ember_day = cfg.seconds_per_day
         if body and time.time() - body.get("at", 0) < ember_day:
             # a quick restart: carry on where the body was
             b = self.life.body
@@ -903,7 +903,7 @@ class EmberRuntime:
             days_since = (time.time() - self.last_contact) * clock.days_per_second()
             chem = self.chem.snapshot()
             m = mood(stress=min(1.0, s["stress"] + chem["unease"]), sleep_pressure=s["sleep_pressure"],
-                     time_pressure=clock.time_pressure(), lonely=loneliness(days_since, self.genes),
+                     lonely=loneliness(days_since, self.genes),
                      joy=chem["dopamine"], asleep=s["asleep"],
                      curiosity=self.life.dna.temperament.get("curiosity", 0.5), genes=self.genes,
                      capacity=s["capacity"])
@@ -926,8 +926,6 @@ class EmberRuntime:
                 "name": self.name,
                 "age": {"years": years, "days": int((age - years) * 365), "total_days": int(s["days_lived"])},
                 "is_night": not (0.25 <= s["day_phase"] < 0.75),
-                "prime_age": self.cfg.prime_age,
-                "time_pressure": round(clock.time_pressure(), 3),
                 "mood": m,
                 "status": status,
                 "status_label": STATUS_TR.get(status, status),

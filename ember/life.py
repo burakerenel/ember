@@ -47,8 +47,7 @@ class Life:
         self.lineage = Lineage(self.cfg.home / "lineage.json")
         self.generation = self.lineage.register(self.dna.fingerprint, self.dna.born_at,
                                                 parents, self.dna.temperament)
-        self.clock = LifeClock(self.dna.born_at, config.seconds_per_day, config.prime_age,
-                               config.time_accel, config.max_time_speed)
+        self.clock = LifeClock(self.dna.born_at, config.seconds_per_day)
         self.genes = self.dna.genes
         self.body = Body(genes=self.genes, resilience=self.dna.temperament["resilience"])
         # short-term memory lives in this process's RAM only (see hippocampus.py)
@@ -88,8 +87,6 @@ class Life:
         dt = self.body.beat_interval if dt is None else dt
         self.beats += 1
         workload = 0.0
-        # time pressure: once time speeds up after the prime age, it weighs on Ember
-        self.body.stress = max(self.body.stress, self.genes["time_stress"] * self.clock.time_pressure())
 
         whole_age = int(self.age_years)
         if whole_age > self.last_birthday:
@@ -201,7 +198,6 @@ class Life:
             "age_years": round(self.age_years, 4),
             "days_lived": round(self.clock.days_lived(), 2),
             "day_phase": round(self.clock.day_phase(), 4),
-            "time_speed": round(self.clock.speed(), 3),
             "stage": self.stage.name,
             "bpm": round(self.body.bpm, 1),
             "fatigue": round(self.body.fatigue, 3),

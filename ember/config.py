@@ -21,15 +21,11 @@ class Config:
     mode: str = os.environ.get("EMBER_MODE", "dev")
 
     # Time. Age follows the wall clock so every machine ages the same.
-    # How many real seconds one Ember day lasts while young (before prime_age).
+    # How many real seconds one Ember day lasts.
     seconds_per_day: float = float(os.environ.get("EMBER_SECONDS_PER_DAY", "60"))
     # Optional override in years (kept for old setups); wins over seconds_per_day.
     seconds_per_year: float | None = (float(os.environ["EMBER_SECONDS_PER_YEAR"])
                                       if os.environ.get("EMBER_SECONDS_PER_YEAR") else None)
-    # After this age time starts to feel (and run) faster: speed = 1 + accel * (age - prime).
-    prime_age: float = float(os.environ.get("EMBER_PRIME_AGE", "33"))
-    time_accel: float = float(os.environ.get("EMBER_TIME_ACCEL", "0.1"))
-    max_time_speed: float = float(os.environ.get("EMBER_MAX_TIME_SPEED", "10"))
 
     # Every biological number (heartbeat, sleep thresholds, chemistry, hunger...)
     # is a gene of the individual, not a setting: see genes.py. Only engineering

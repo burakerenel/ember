@@ -94,7 +94,6 @@ SPECIES: dict[str, tuple[float, float]] = {
     "effort_message": (0.002, 0.004),   # sleep pressure a message adds
     # --- stress ---------------------------------------------------------------------------
     "stress_recovery_awake": (0.2, 0.3), "stress_recovery_asleep": (0.07, 0.13),   # Ember days
-    "time_stress": (0.4, 0.6),           # how much time rushing by weighs on it
     "rude_awakening": (0.2, 0.4),        # stress of being woken, times its sleep pressure
     # --- chemistry ------------------------------------------------------------------------
     "half_dopamine": (140.0, 220.0), "half_octopamine": (70.0, 110.0), "half_unease": (240.0, 360.0),
@@ -154,7 +153,7 @@ SPECIES: dict[str, tuple[float, float]] = {
     "neuromod": (0.3, 0.8),              # how much octopamine turns up the grown part
     # --- mood -----------------------------------------------------------------------------
     "lonely_days": (2.0, 4.0),
-    "mood_lonely": (0.5, 0.7), "mood_time": (0.35, 0.55), "mood_joy": (0.5, 0.7),
+    "mood_lonely": (0.5, 0.7), "mood_joy": (0.5, 0.7),
     "mood_stress": (0.4, 0.6), "mood_curiosity": (0.1, 0.3),
     # --- voice ----------------------------------------------------------------------------
     "temp_base": (0.5, 0.7), "temp_stress": (0.4, 0.6), "temp_arousal": (0.1, 0.2), "temp_unease": (0.15, 0.25),

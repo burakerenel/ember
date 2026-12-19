@@ -19,7 +19,7 @@ Ember 是一个实验：如果一个小型语言模型不只是被训练一次�
 | **新生的大脑** | 一个极小的语言模型（约 4M 参数），权重随机，并有自己的分词器：出生时一无所知。只需一个环境变量，也可以改用 [SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M) 这样的预训练模型。 |
 | **父母** | 一个小型指令模型（默认 [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct)）阅读每条消息，理解其中的任何事实并把它变成课程，还会回答 Ember 饥饿时提出的问题。没有关键词规则。 |
 | **DNA 与基因** | 出生时从 CPU 时序抖动中采集的种子。所有基因都由它抽取：心率、睡眠、化学物质的半衰期、感官如何连接、有多大胆、大脑如何生长。约 200 个基因，没有一个是代码里的常量。 |
-| **年龄** | 跟随真实时钟（默认：1 天 = 60 秒）。33 岁之前时间走得慢，之后越来越快。 |
+| **年龄** | 跟随真实时钟（默认：1 天 = 60 秒）。 |
 | **感官** | 触觉（一条消息）、味觉（新知识是滋养它还是与它矛盾）、嗅觉和听觉（你正在输入、尚未发送的内容）、温度（真实的 CPU/GPU 温度）以及一只复眼（你所写内容的含义如何移动）。 |
 | **化学** | 多巴胺、章鱼胺和不安：每种感官都通过同一个可学习的连接层作用于这些旋钮。 |
 | **饥饿** | 一种随时间和努力而累积的驱力。饥饿时，它会向父母提出一个自己组织的问题，奖励是它的不确定程度降低了多少。 |
@@ -66,7 +66,7 @@ flowchart TD
     REWIRE --> AWAKE
 
     AWAKE -.->|"睡前崩溃"| LOST["当天的痕迹丢失（有意为之）"]
-    AWAKE --> AGING["衰老：33 岁后时间加速"]
+    AWAKE --> AGING["衰老"]
     AGING --> DEATH["死亡：保留谱系文件"]
     DEATH -.-> REPRO["繁殖 / 遗传：尚未决定"]
 ```
@@ -132,7 +132,7 @@ Ember 的日常生活以果蝇（*Drosophila melanogaster*）为原型。果蝇�
 | 固定项 | 原因 |
 |---|---|
 | 物种的第一代范围 | 进化需要一个起点；这些范围是第一批个体的来源，而不是它们本身的样子。 |
-| 每个 Ember 日 60 秒，33 岁之前较慢 | 模拟的速度，让一生能装进你几个小时的时间里。 |
+| 每个 Ember 日 60 秒 | 模拟的速度，让一生能装进你几个小时的时间里。 |
 | 端口、模型名、文件路径、基础学习率、每批次的轮数、回答长度 | 这是工程问题，不是生物学。 |
 | 新生大脑的大小 | 生长的起点；如何生长是由基因决定的。 |
 | 每晚最多回放 24 个答案、权重裁剪在 ±5、探索时 8 个候选 | 安全护栏，避免一次运行把笔记本电脑搞崩。 |
@@ -294,7 +294,7 @@ ember/
   knowledge.py   age-appropriate lessons with a line of reasoning
   tutor.py       the parent model: turns messages into lessons, answers Ember's questions
   teach.py       hands what you write to the parent
-  clock.py       wall-clock age, slow until 33 and faster after
+  clock.py       wall-clock age
   mood.py        stress, sadness, joy, loneliness -> a mood label
   life.py        the loop
   journal.py     Ember's own log, one readable line per thing that happens to it
@@ -372,9 +372,6 @@ pytest -q
 |---|---|---|
 | `EMBER_MODE` | `dev` | `dev` 保留 DNA 种子，`life` 丢弃它 |
 | `EMBER_SECONDS_PER_DAY` | `60` | 年轻时每个 Ember 日对应的真实秒数（`EMBER_SECONDS_PER_YEAR` 仍然可用，且优先） |
-| `EMBER_PRIME_AGE` | `33` | 此年龄之后时间加速 |
-| `EMBER_TIME_ACCEL` | `0.1` | 速度 = 1 + accel x (年龄 - 壮年年龄)：43 岁时 x2，53 岁时 x3 |
-| `EMBER_MAX_TIME_SPEED` | `10` | 时间运行速度的上限 |
 | `EMBER_LEARN_EPOCHS` / `EMBER_LEARN_LR` | `6` / `1e-3` | 每批课程的训练 |
 | `EMBER_BASE_MODEL` | `newborn` | `newborn` 从零构建大脑；也可以是任何 Hugging Face 因果语言模型，例如 `HuggingFaceTB/SmolLM2-135M` |
 | `EMBER_BRAIN_SIZE` | `tiny` | 新生大脑的大小：`tiny`（~4M）、`small`、`medium` |

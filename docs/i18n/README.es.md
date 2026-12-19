@@ -19,7 +19,7 @@ Todo se ejecuta en local, dentro de Docker, en hardware modesto (una GPU de 4 GB
 | **Un cerebro recién nacido** | Un modelo de lenguaje diminuto (unos 4M de parámetros) con pesos aleatorios y su propio tokenizador: al nacer no sabe nada. Con una sola variable de entorno se puede usar en su lugar un modelo preentrenado como [SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M). |
 | **Un progenitor** | Un pequeño modelo instruct (por defecto [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct)) lee cada mensaje, entiende cualquier dato que contenga y lo convierte en lecciones, y responde a las preguntas que Ember hace cuando tiene hambre. No hay reglas de palabras clave. |
 | **ADN y genes** | Una semilla obtenida al nacer a partir de la fluctuación de tiempos de la CPU. De ella se extrae cada gen: el ritmo cardíaco, el sueño, las semividas de sus sustancias químicas, cómo están conectados sus sentidos, lo audaz que es, cómo crece su cerebro. Unos 200 genes, ninguno de ellos una constante en el código. |
-| **Edad** | Sigue el reloj real (por defecto: 1 día = 60 s). El tiempo pasa despacio hasta los 33 y después cada vez más rápido. |
+| **Edad** | Sigue el reloj real (por defecto: 1 día = 60 s). |
 | **Sentidos** | Tacto (un mensaje), gusto (si el conocimiento nuevo nutre o contradice lo que sabe), olfato y oído (lo que estás escribiendo, antes de enviarlo), temperatura (el calor real de la CPU/GPU) y un ojo compuesto (cómo se mueve el significado de lo que escribes). |
 | **Química** | Dopamina, octopamina e inquietud: diales a los que llega cada sentido a través de una única capa de conexiones aprendida. |
 | **Hambre** | Un impulso que crece con el tiempo y el esfuerzo. Cuando tiene hambre, le hace a su progenitor una pregunta que formula él mismo, y la recompensa es cuánto menos inseguro ha quedado. |
@@ -66,7 +66,7 @@ flowchart TD
     REWIRE --> AWAKE
 
     AWAKE -.->|"fallo antes de dormir"| LOST["Las huellas de ese día se pierden (a propósito)"]
-    AWAKE --> AGING["Envejecimiento: el tiempo se acelera después de los 33"]
+    AWAKE --> AGING["Envejecimiento"]
     AGING --> DEATH["Muerte: se conserva el archivo de linaje"]
     DEATH -.-> REPRO["Reproducción / herencia: aún no decidido"]
 ```
@@ -132,7 +132,7 @@ Algunas cosas siguen siendo fijas, a propósito:
 | Fijo | Por qué |
 |---|---|
 | Los rangos de la primera generación de la especie | La evolución necesita un punto de partida; los rangos son de dónde salen los primeros individuos, no lo que son. |
-| 60 s por día de Ember, despacio hasta los 33 | La velocidad de la simulación, para que una vida quepa en unas pocas horas de tu tiempo. |
+| 60 s por día de Ember | La velocidad de la simulación, para que una vida quepa en unas pocas horas de tu tiempo. |
 | Puertos, nombres de modelos, rutas de archivos, tasa de aprendizaje base, épocas por lote, longitud de las respuestas | Ingeniería, no biología. |
 | El tamaño del cerebro recién nacido | El punto de partida del crecimiento; cómo crece es genético. |
 | Como máximo 24 respuestas repetidas por noche, recorte de pesos a ±5, 8 candidatos al explorar | Barreras de seguridad para que una ejecución no pueda reventar un portátil. |
@@ -294,7 +294,7 @@ ember/
   knowledge.py   age-appropriate lessons with a line of reasoning
   tutor.py       the parent model: turns messages into lessons, answers Ember's questions
   teach.py       hands what you write to the parent
-  clock.py       wall-clock age, slow until 33 and faster after
+  clock.py       wall-clock age
   mood.py        stress, sadness, joy, loneliness -> a mood label
   life.py        the loop
   journal.py     Ember's own log, one readable line per thing that happens to it
@@ -372,9 +372,6 @@ pytest -q
 |---|---|---|
 | `EMBER_MODE` | `dev` | `dev` conserva la semilla de ADN, `life` la descarta |
 | `EMBER_SECONDS_PER_DAY` | `60` | segundos reales por día de Ember mientras es joven (`EMBER_SECONDS_PER_YEAR` sigue funcionando y tiene prioridad) |
-| `EMBER_PRIME_AGE` | `33` | edad a partir de la cual el tiempo se acelera |
-| `EMBER_TIME_ACCEL` | `0.1` | velocidad = 1 + accel x (edad - edad de plenitud): x2 a los 43, x3 a los 53 |
-| `EMBER_MAX_TIME_SPEED` | `10` | límite de lo rápido que puede correr el tiempo |
 | `EMBER_LEARN_EPOCHS` / `EMBER_LEARN_LR` | `6` / `1e-3` | entrenamiento por lote de lecciones |
 | `EMBER_BASE_MODEL` | `newborn` | `newborn` construye un cerebro desde cero; o cualquier LM causal de Hugging Face, p. ej. `HuggingFaceTB/SmolLM2-135M` |
 | `EMBER_BRAIN_SIZE` | `tiny` | tamaño del cerebro recién nacido: `tiny` (~4M), `small`, `medium` |

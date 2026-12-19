@@ -435,10 +435,8 @@ export default function SpaceScene({ state }: { state: EmberState | null }) {
         renderer.domElement.style.cursor = active ? "help" : "";
       }
 
-      // once time speeds up after the prime age, the sky turns faster
-      const speed = s?.time_speed ?? 1;
-      stars.rotation.y += dt * 0.004 * speed;
-      stars.rotation.x += dt * 0.001 * speed;
+      stars.rotation.y += dt * 0.004;
+      stars.rotation.x += dt * 0.001;
       nebulae.forEach((n, i) => {
         (n.material as THREE.SpriteMaterial).color.setHSL(((s?.genome_hues?.[i % 3] ?? 0.6) + i * 0.07) % 1, 0.6, 0.5);
       });
