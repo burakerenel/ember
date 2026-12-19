@@ -17,6 +17,9 @@ RUN pip install --no-cache-dir torch --index-url ${TORCH_INDEX} \
  && pip install --no-cache-dir -r requirements.txt pytest httpx \
  && if [ "$WITH_LLM" = "1" ]; then pip install --no-cache-dir -r requirements-llm.txt; fi
 
+COPY requirements-parents.txt ./
+RUN if [ "$WITH_LLM" = "1" ]; then pip install --no-cache-dir -r requirements-parents.txt; fi
+
 COPY ember ./ember
 COPY tests ./tests
 

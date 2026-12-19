@@ -1,0 +1,4 @@
+# Optional: a parent behind an API (see ember/remote_tutor.py)
+anthropic>=2.23,<3
+openai>=3.74,<4
+google-genai>=3.12,<4

@@ -34,6 +34,8 @@ import random
 import re
 from dataclasses import dataclass
 
+from .remote_tutor import can_answer
+
 FORMAT = ("User", "Assistant")     # the turn labels of the prompt format, not words it hears
 
 
@@ -115,7 +117,7 @@ def feed(mind, tutor, candidates: list[tuple[str, str]], age: float, rng: random
         question = seed + "?"
     if on_question:
         on_question(question)
-    answer = tutor.answer(question, age) if tutor is not None and getattr(tutor, "available", False) else None
+    answer = tutor.answer(question, age) if tutor is not None and can_answer(tutor) else None
     if called():
         return None
     if not answer:

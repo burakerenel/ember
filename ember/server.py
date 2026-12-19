@@ -51,6 +51,7 @@ from .antenna import Antenna
 from .avoidance import Avoidance, Either
 from .eye import Eye
 from .nebula import render_face
+from .remote_tutor import can_answer
 from .teach import Lesson, format_prompt, understand
 
 log = logging.getLogger("ember.server")
@@ -181,8 +182,8 @@ class EmberRuntime:
         self._concepts: tuple[float, dict] | None = None
 
         if tutor_factory is None and cfg.tutor_model.lower() not in ("", "none", "off", "0"):
-            from .tutor import Tutor
-            tutor_factory = Tutor
+            from .remote_tutor import make_tutor
+            tutor_factory = lambda spec: make_tutor(spec, cfg.tutor_daily_questions)
         self.tutor = tutor_factory(cfg.tutor_model) if tutor_factory else None
 
         self.life.consolidator = self._consolidate
@@ -355,7 +356,7 @@ class EmberRuntime:
             rng = random.Random()
             if life.body.wants_rest(rng):          # too warm: it rests instead
                 continue
-            if (self.tutor is not None and getattr(self.tutor, "available", False)
+            if (self.tutor is not None and can_answer(self.tutor)
                     and feeding.wants_food(life.body.hunger, g["appetite"], rng)):
                 self.feed(age=age)
                 continue

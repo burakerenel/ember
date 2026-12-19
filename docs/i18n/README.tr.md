@@ -361,6 +361,22 @@ pytest -q
 ```
 
 
+### Daha bilgili bir ebeveyn (Claude, OpenAI veya Gemini)
+
+**Neden?** Ember hiçbir şey bilmeden doğar ve ebeveyni ne derse ona inanır: her cevap doğrudan ağırlıklarına işlenir. Varsayılan ebeveyn, dizüstünde çalışabilecek kadar küçük, 0,5 milyar parametreli bir modeldir ve özellikle İngilizce dışında sık yanılır. Yeni doğmuş birini, ondan pek fazla şey bilmeyen bir ebeveynle eğitmek, onu sonradan unutması gereken yanlışlarla doldurur. API arkasındaki büyük bir model daha doğru cevap verir ve mesajlarını daha iyi anlar. Ember'in kendi beyni değişmez: küçük, yerel ve sıfırdan doğmuş kalır. Değişen yalnızca ebeveyndir.
+
+```bash
+cp .env.example .env        # ebeveyni seç, anahtarını ekle; git .env dosyasını yok sayar
+docker compose up -d --build
+```
+
+Örneğin `EMBER_TUTOR_MODEL=claude:claude-haiku-5-5` hızlı ve ucuz bir ebeveyndir. Bilmekte fayda var:
+
+- Varsayılan olarak kapalıdır. Açıkken mesajların ve Ember'in soruları o sağlayıcıya gider; kapalıyken makineden hiçbir şey çıkmaz.
+- Ember acıkınca kendiliğinden sorar, bu yüzden soruları günlük olarak sınırlıdır (`EMBER_TUTOR_DAILY_QUESTIONS`).
+- Sağlayıcıya ulaşılamazsa Ember alıştırmaya döner, mesajın da düz metin olarak öğrenilir.
+- Anahtarı asla commit'leme, `.env` içinde tut.
+
 ### Ayarlar
 
 | Değişken | Varsayılan | Anlamı |
@@ -370,6 +386,8 @@ pytest -q
 | `EMBER_BASE_MODEL` | `newborn` | `newborn` sıfırdan beyin kurar; ya da herhangi bir Hugging Face dil modeli |
 | `EMBER_BRAIN_SIZE` | `tiny` | yeni doğan beynin boyu: `tiny` (~4M), `small`, `medium` |
 | `EMBER_TUTOR_MODEL` | `Qwen/Qwen2.5-0.5B-Instruct` | mesajları okuyan ebeveyn model; `none` kapatır |
+| `EMBER_TUTOR_MODEL` = `claude`, `openai`, `gemini` | | API arkasında daha bilgili bir ebeveyn: `.env.example` dosyasını `.env` olarak kopyalayıp anahtarı ekle (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`). `claude:MODEL` modeli seçer, `claude,openai` hata olursa sıradakine geçer. **Bu durumda mesajların ve Ember'in soruları o sağlayıcıya gönderilir** ve ücretlendirilir |
+| `EMBER_TUTOR_DAILY_QUESTIONS` | `200` | Ember'in her API sağlayıcısına günde kendiliğinden sorabileceği soru sayısı (son yeniden başlatmadan beri); senin mesajların sınırlanmaz |
 | `EMBER_CORPUS` | boş | yeni doğanın okumasına eklenen `.txt` klasörü |
 | `EMBER_KNOWLEDGE` | boş | müfredata eklenen `.jsonl` dersler: `{"age": 7, "q": "...", "a": "...", "think": "..."}` |
 | `EMBER_IDLE_LEARNING` | `1` | uyanık ve boşken müfredattan çalış |

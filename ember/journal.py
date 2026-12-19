@@ -110,7 +110,7 @@ def setup(level: int = logging.INFO) -> None:
     os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     logging.basicConfig(level=level, format="%(asctime)s  %(message)s", datefmt="%H:%M:%S", force=True)
-    for name in ("uvicorn.access", "httpx", "httpcore", "urllib3", "filelock", "huggingface_hub",
+    for name in ("uvicorn.access", "httpx", "httpx2", "httpcore", "urllib3", "filelock", "huggingface_hub",
                  "transformers", "torch"):
         logging.getLogger(name).setLevel(logging.WARNING)
     try:

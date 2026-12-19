@@ -48,6 +48,10 @@ class Config:
     # "none" turns it off; then everything you write is learned as plain text at night.
     # Qwen2.5-1.5B-Instruct understands Turkish better if the machine has the memory.
     tutor_model: str = os.environ.get("EMBER_TUTOR_MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
+    # Or a parent behind an API: "claude", "openai", "gemini", "claude:MODEL", or a list
+    # "claude,openai" (see remote_tutor.py). Ember asks by itself when hungry; this caps
+    # how many of its own questions go to each provider a day.
+    tutor_daily_questions: int = int(os.environ.get("EMBER_TUTOR_DAILY_QUESTIONS", "200"))
 
     # Language learning (pause -> LoRA -> merge into the base weights -> resume).
     learn_epochs: int = int(os.environ.get("EMBER_LEARN_EPOCHS", "6"))

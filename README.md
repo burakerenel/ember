@@ -8,7 +8,7 @@
 
 Ember is an experiment: what if a small language model did not just get trained once, but *lived*? It is born with a unique DNA, grows up, feels its machine, gets hungry, sleeps, keeps what mattered, forgets what didn't, grows new neurons when its brain gets crowded, and one day dies.
 
-Everything runs locally, inside Docker, on modest hardware (a 4 GB GPU, an Intel CPU or an Apple M-series laptop). Nothing touches the host.
+By default everything runs locally, inside Docker, on modest hardware (a 4 GB GPU, an Intel CPU or an Apple M-series laptop). Nothing touches the host.
 
 > Status: **v0.4.** Ember is modelled on the fruit fly. Its body has senses (touch, taste, smell, hearing, temperature and a compound eye), three chemical dials, hunger and a two-process sleep. It explores on its own, flinches and keeps away from what hurt it, tidies its memories in sleep in order of use, and its brain grows from a fly-sized core (V1) into a bigger one (V2, V3...) you can watch live. No number that describes its biology is written in the code: every one is a gene.
 
@@ -377,6 +377,22 @@ python -m ember run --beats 20 --fast  # life loop only
 pytest -q
 ```
 
+### A wiser parent (Claude, OpenAI or Gemini)
+
+**Why.** Ember is born knowing nothing and believes whatever its parent tells it: every answer is trained straight into its weights. The default parent is a 0.5B model, small enough to run on a laptop, and it is often wrong, above all outside English. Teaching a newborn with a parent that barely knows more than it does fills it with mistakes that later have to be unlearned. A large model behind an API gives truer answers and understands your messages better. Ember's own brain stays the same: small, local and born from zero. Only the parent changes.
+
+```bash
+cp .env.example .env        # choose the parent and add your key; git ignores .env
+docker compose up -d --build
+```
+
+For example `EMBER_TUTOR_MODEL=claude:claude-haiku-5-5` is a fast, cheap parent. Good to know:
+
+- It is off by default. With it on, your messages and Ember's questions are sent to that provider; without it nothing leaves the machine.
+- Ember asks on its own when it is hungry, so its questions are capped per day (`EMBER_TUTOR_DAILY_QUESTIONS`).
+- If the provider cannot be reached, Ember goes back to practising, and your message is learned as plain text.
+- Never commit a key. Keep it in `.env`.
+
 ### Configuration
 
 | Variable | Default | Meaning |
@@ -387,6 +403,8 @@ pytest -q
 | `EMBER_BASE_MODEL` | `newborn` | `newborn` builds a brain from zero; or any Hugging Face causal LM, e.g. `HuggingFaceTB/SmolLM2-135M` |
 | `EMBER_BRAIN_SIZE` | `tiny` | size of the newborn brain: `tiny` (~4M), `small`, `medium` |
 | `EMBER_TUTOR_MODEL` | `Qwen/Qwen2.5-0.5B-Instruct` | the parent model that reads your messages (e.g. `HuggingFaceTB/SmolLM2-360M-Instruct`); `none` turns it off |
+| `EMBER_TUTOR_MODEL` = `claude`, `openai`, `gemini` | | a wiser parent behind an API: copy `.env.example` to `.env` and add the key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`). `claude:MODEL` picks a model, `claude,openai` falls back to the next. **Your messages and Ember's questions are then sent to that provider**, and billed |
+| `EMBER_TUTOR_DAILY_QUESTIONS` | `200` | how many questions of its own Ember may ask each API provider a day (counted since the last restart); your messages are not limited |
 | `EMBER_CORPUS` | empty | a folder of `.txt` files added to the newborn's reading |
 | `EMBER_KNOWLEDGE` | empty | a folder of `.jsonl` lessons, one per line: `{"age": 7, "q": "...", "a": "...", "think": "..."}` (`think` optional) |
 | `EMBER_IDLE_LEARNING` | `1` | practise on the curriculum while awake and idle |

@@ -22,7 +22,13 @@ services:
       EMBER_SECONDS_PER_DAY: 60  # one Ember day per real minute
       EMBER_BASE_MODEL: newborn  # a brain born from zero; or a Hugging Face model, e.g. HuggingFaceTB/SmolLM2-135M
       EMBER_BRAIN_SIZE: tiny     # newborn size: tiny (~4M), small, medium
-      EMBER_TUTOR_MODEL: Qwen/Qwen2.5-0.5B-Instruct  # the parent that reads your messages; "none" to turn off
+      # The parent that reads your messages and answers Ember's questions. Set it in .env
+      # (see .env.example): a local model, "none", or claude / openai / gemini with a key.
+      EMBER_TUTOR_MODEL: ${EMBER_TUTOR_MODEL:-Qwen/Qwen2.5-0.5B-Instruct}
+      EMBER_TUTOR_DAILY_QUESTIONS: ${EMBER_TUTOR_DAILY_QUESTIONS:-200}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     expose:
       - "8000"                   # only the api container reaches it
     cap_drop: [ALL]
