@@ -318,5 +318,6 @@ class Brain:
             layers.append({"born_in": info.get("born_in", 1), "born": info["born"], "pruned": info["pruned"],
                            "fire": [round(x / peak, 2) if peak else 0.0 for x in a]})
         return {"available": True, "version": rec["version"], "layers": layers,
+                "birth_width": rec.get("birth_width"), "birth_depth": rec.get("birth_depth"),
                 "events": rec["events"][-5:], "landed": self.landed, "tended": self.tended,
                 "thinking": self._capture}

@@ -76,8 +76,14 @@ button:disabled { opacity: 0.4; cursor: default; }
 .mind header nav { display: flex; gap: 8px; flex: 1; }
 .mind header button.on { border-color: #ffd27a; }
 .mind-body { flex: 1; display: flex; gap: 16px; min-height: 0; }
-.mind-map { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; }
-.mind-map svg { width: 100%; height: 100%; }
+.mind-map { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; }
+.mind-map svg { width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none; }
+.mind-map svg:active { cursor: grabbing; }
+/* zoom buttons, on the corner of anything that can be zoomed */
+.zoomable { position: relative; }
+.zoom { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+.mind .zoom button { flex: none; white-space: nowrap; min-width: 34px; padding: 5px 10px; font-size: 14px; line-height: 1.2;
+  background: rgba(10, 14, 30, 0.85); }
 .mind-map .node { cursor: pointer; }
 .mind-map text { font-size: 11px; fill: rgba(210, 220, 255, 0.55); pointer-events: none; }
 .mind-map text.lit { fill: #fff2d0; font-size: 13px; }
@@ -89,7 +95,14 @@ button.link { background: none; border: none; padding: 0; color: #9fc4ff; cursor
 .mind-body.layers { flex-direction: column; overflow: auto; }
 .mind .grid { display: flex; flex-direction: column; gap: 4px; }
 .mind .grid .row { display: flex; align-items: center; gap: 3px; }
-.mind .grid .row span { width: 28px; text-align: right; margin-right: 6px; }
+.mind .grid .row span { width: 150px; text-align: left; margin-right: 6px; white-space: nowrap; }
+.flow-about { max-width: 760px; font-size: 13px; line-height: 1.5; color: #c9cee2; }
+.flow-about p { margin: 0 0 8px; }
+.flow-about strong { color: #fff2d0; font-weight: 600; }
+.flow-key { display: flex; align-items: center; gap: 8px; }
+.flow-key i { width: 120px; height: 8px; border-radius: 4px;
+  background: linear-gradient(90deg, hsla(210, 90%, 35%, 0.25), hsl(125, 90%, 50%), hsl(40, 90%, 65%)); }
+.flow-key b { margin-left: 12px; font-weight: 400; color: #e6e8f2; }
 .mind .grid .row i { flex: 1; height: 22px; border-radius: 3px; transition: opacity 0.15s, background 0.15s; }
 .mind header button, .mind-side button, button.link { flex: none; padding: 7px 14px; }
 button.link { padding: 0; }
@@ -102,7 +115,12 @@ button.link { padding: 0; }
 
 /* the fly brain: innate core amber, what grew after birth magenta */
 .brain { display: flex; flex-direction: column; gap: 10px; }
-.brain canvas { width: 100%; height: auto; background: rgba(0, 0, 0, 0.25); border-radius: 8px; }
+.brain canvas { display: block; width: 100%; height: auto; background: rgba(0, 0, 0, 0.25); border-radius: 8px; }
+.brain:not(.compact) canvas { cursor: grab; touch-action: none; max-height: calc(100vh - 300px); margin: 0 auto; width: auto; max-width: 100%; }
+.brain:not(.compact) canvas:active { cursor: grabbing; }
+.brain:not(.compact) .zoomable { width: fit-content; max-width: 100%; margin: 0 auto; }
+.brain .key.pruned::before { background: none; border: 1px solid rgba(160, 170, 200, 0.7); }
+.brain-side { max-width: 900px; line-height: 1.5; }
 .brain-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; }
 .brain-head strong { font-size: 18px; color: #ff9ae4; }
 .brain .key::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }

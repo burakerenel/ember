@@ -1,10 +1,12 @@
 "use client";
 
 // A window into Ember's mind, read live from the running model (nothing stored):
-// a concept map from its own word vectors, and its layers lighting up as it thinks.
+// a concept map from its own word vectors (zoom and pan), the signal passing through its
+// layers as it thinks, and its neurons drawn as a fly's brain.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import BrainView from "@/components/BrainView";
+import { place, usePanZoom } from "@/lib/usePanZoom";
 
 type Near = { word: string; sim: number };
 type Node = { id: number; word: string; x: number; y: number; sure: number; rel: number; near: Near[] };
@@ -20,6 +22,7 @@ export default function MindView({ onClose, start = "map" }: { onClose: () => vo
   const [loading, setLoading] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const [layers, setLayers] = useState<Layers | null>(null);
+  const pz = usePanZoom(W, H);
 
   const loadMap = useCallback(async () => {
     setLoading(true);
@@ -66,11 +69,13 @@ export default function MindView({ onClose, start = "map" }: { onClose: () => vo
 
   const nodes = map?.nodes ?? [];
   const pos = useMemo(
-    () => nodes.map((n) => ({ x: W / 2 + n.x * (W / 2 - 60), y: H / 2 + n.y * (H / 2 - 40) })),
-    [nodes],
+    () => nodes.map((n) => place(pz.view, W, H, W / 2 + n.x * (W / 2 - 60), H / 2 + n.y * (H / 2 - 40))),
+    [nodes, pz.view],
   );
   const sel = nodes.find((n) => n.word === picked) ?? null;
   const nearSet = new Set(sel?.near.map((n) => n.word) ?? []);
+  // zooming in spreads the words apart; dots grow only a little and labels keep their size
+  const grow = Math.min(1.8, Math.sqrt(pz.view.k));
 
   return (
     <div className="mind" role="dialog" aria-label="Ember'in zihni">
@@ -81,7 +86,7 @@ export default function MindView({ onClose, start = "map" }: { onClose: () => vo
             Kavram haritası
           </button>
           <button className={tab === "layers" ? "on" : "ghost"} onClick={() => setTab("layers")}>
-            Katmanlar
+            Düşünce akışı
           </button>
           <button className={tab === "brain" ? "on" : "ghost"} onClick={() => setTab("brain")}>
             Sinek beyni
@@ -102,7 +107,7 @@ export default function MindView({ onClose, start = "map" }: { onClose: () => vo
             ) : !map.available || !nodes.length ? (
               <p className="small">Dil modeli yüklenmedi, harita yok.</p>
             ) : (
-              <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet">
+              <svg ref={pz.ref} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet">
                 {map.links.map(([a, b, s], i) => {
                   const lit = sel && (nodes[a].word === sel.word || nodes[b].word === sel.word);
                   return (
@@ -115,15 +120,22 @@ export default function MindView({ onClose, start = "map" }: { onClose: () => vo
                   const on = sel?.word === n.word;
                   const near = nearSet.has(n.word);
                   return (
-                    <g key={n.id} className="node" onClick={() => setPicked(on ? null : n.word)}>
-                      <circle cx={pos[i].x} cy={pos[i].y} r={3 + 6 * n.rel}
+                    <g key={n.id} className="node" onClick={() => !pz.moved.current && setPicked(on ? null : n.word)}>
+                      <circle cx={pos[i].x} cy={pos[i].y} r={(3 + 6 * n.rel) * grow}
                         fill={on ? "#ffd27a" : near ? "#ffe6b0" : `hsl(${200 + 60 * n.rel}, 80%, ${45 + 25 * n.rel}%)`} />
-                      <text x={pos[i].x + 8 + 6 * n.rel} y={pos[i].y + 4}
+                      <text x={pos[i].x + (8 + 6 * n.rel) * grow} y={pos[i].y + 4}
                         className={on || near ? "lit" : ""}>{n.word}</text>
                     </g>
                   );
                 })}
               </svg>
+            )}
+            {map?.available && nodes.length > 0 && !loading && (
+              <div className="zoom">
+                <button onClick={() => pz.zoomAt(1.5)} aria-label="Yakınlaştır">+</button>
+                <button onClick={() => pz.zoomAt(1 / 1.5)} aria-label="Uzaklaştır" disabled={pz.view.k <= 1}>−</button>
+                <button onClick={pz.reset} disabled={pz.view.k === 1 && !pz.view.x && !pz.view.y}>Sığdır</button>
+              </div>
             )}
           </div>
           <aside className="mind-side">
@@ -147,6 +159,7 @@ export default function MindView({ onClose, start = "map" }: { onClose: () => vo
               <p className="small">
                 Her nokta Ember'in karşılaştığı bir kelime. Yeri kendi vektöründen geliyor: anlamca yakın gördüğü
                 kelimeler yan yana, en yakınlarına bağlı. Büyük ve parlak olanları daha iyi tanıyor. Bir kelimeye tıkla.
+                Tekerlekle ya da iki parmakla yakınlaştır, sürükleyerek gez.
               </p>
             )}
             <button className="ghost" onClick={loadMap} disabled={loading}>Yenile</button>
@@ -166,19 +179,39 @@ export default function MindView({ onClose, start = "map" }: { onClose: () => vo
             <p className="small">Okunuyor…</p>
           ) : !layers.available ? (
             <p className="small">
-              Katmanlar Ember ilk kez düşündüğünde görünür. Ona bir şey yaz, burası düşünürken yanacak.
+              Düşünce akışı Ember ilk kez düşündüğünde görünür. Ona bir şey yaz, burası düşünürken yanacak.
             </p>
           ) : (
             <>
-              <p className="small">
-                {layers.thinking
-                  ? `Düşünüyor: ${layers.step}. adım. Her satır bir katman, her hücre o katmanın vektörünün bir dilimi.`
-                  : "Şu an düşünmüyor; gördüğün son düşüncesinden kalan. Ona bir şey yaz, canlı yanmaya başlar."}
-              </p>
+              <div className="flow-about">
+                <p>
+                  Ember bir sözü tek adımda değil, art arda <strong>{layers.layers.length} aşamadan</strong> geçirerek
+                  işler. Bu aşamaların her birine <strong>katman</strong> denir: söz en üstteki 1. katmandan girer, her
+                  katman onu biraz daha işleyip bir alttakine verir, sonuncusundan söyleyeceği kelime çıkar.
+                </p>
+                <p>
+                  Her şerit bir katman. Şeritteki kutular, o katmanın o an taşıdığı sinyalin {layers.layers[0]?.length ?? 0} parçası:
+                  kutu ne kadar parlak ve sıcak renkliyse o parça o kadar güçlü çalışıyor. Sinek beyni sekmesindeki
+                  nöronlar bu katmanların içindeki hücreler; burada aynı katmanların taşıdığı sinyali görüyorsun.
+                </p>
+                <p className="flow-key small">
+                  <span>sakin</span>
+                  <i />
+                  <span>güçlü</span>
+                  <b>
+                    {layers.thinking
+                      ? `Şu an düşünüyor: ${layers.step}. kelime parçası.`
+                      : "Şu an düşünmüyor; gördüğün, son düşüncesinden kalan iz. Ona bir şey yaz, canlı yanar."}
+                  </b>
+                </p>
+              </div>
               <div className="grid">
                 {layers.layers.map((row, k) => (
                   <div className="row" key={k}>
-                    <span className="small">{k + 1}</span>
+                    <span className="small">
+                      {k + 1}. katman
+                      {k === 0 ? " · söz girer" : k === layers.layers.length - 1 ? " · kelime çıkar" : ""}
+                    </span>
                     {row.map((v, j) => (
                       <i key={j} style={{ opacity: layers.thinking ? 0.15 + 0.85 * v : 0.1 + 0.4 * v,
                         background: `hsl(${210 - 170 * v}, 90%, ${35 + 30 * v}%)` }} />
