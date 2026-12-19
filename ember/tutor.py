@@ -157,7 +157,12 @@ def to_understanding(obj: dict, message: str) -> Understanding | None:
     return u
 
 
+LANGUAGE_NAMES = {"tr": "Turkish", "en": "English", "de": "German"}
+
+
 class Tutor:
+    language: str | None = None      # the language Ember grows up in, once it is chosen
+
     def __init__(self, model_name: str, preload: bool = True):
         self.model_name = model_name
         self.model = None
@@ -217,9 +222,12 @@ class Tutor:
         grades the question (see ``feeding.py``)."""
         if not self.available:
             return None
+        lang = LANGUAGE_NAMES.get(self.language or "")
+        speak = f"Always answer in {lang}, even if the question is garbled" if lang else \
+            "Answer in the language of the question"
         system = (f"You are the parent of a {max(1, int(age))}-year-old child who is learning to talk. "
-                  "The child asked you a question in its own words; it may be oddly put. Answer in the "
-                  "language of the question, in one or two short, true, simple sentences. If it is unclear, "
+                  f"The child asked you a question in its own words; it may be oddly put. {speak}, "
+                  "in one or two short, true, simple sentences. If it is unclear, "
                   "answer the nearest sensible question. Do not praise or judge the question.")
         try:
             raw = self.complete("", [{"role": "system", "content": system},

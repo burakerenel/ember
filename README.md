@@ -299,10 +299,14 @@ ember/
   life.py        the loop
   journal.py     Ember's own log, one readable line per thing that happens to it
   lineage.py     family tree JSON
+  usage.py       what the parent costs: tokens and dollars per day and model
+  admin.py       the report with findings, the exam and the switches behind /admin
+  archive.py     putting an Ember away and bringing it back
   server.py      FastAPI: prompt, typing, interrupt, state, neurons, sleep
   gateway.py     the HTTP layer in front of it (the api container)
   nebula.py      the DNA nebula face
   gui.py         Tkinter window
+tools/emberctl.py  looking after Ember from the command line, or by an AI agent (MCP)
 web/             Next.js + Three.js space interface
 ```
 
@@ -395,7 +399,27 @@ For example `EMBER_TUTOR_MODEL=claude:claude-haiku-5-5` is a fast, cheap parent.
 - It is off by default. With it on, your messages and Ember's questions are sent to that provider; without it nothing leaves the machine.
 - Ember asks on its own when it is hungry, so its questions are capped per day (`EMBER_TUTOR_DAILY_QUESTIONS`).
 - If the provider cannot be reached, Ember goes back to practising, and your message is learned as plain text.
+- What it costs is shown in dollars next to the parent and on the dashboard: every call's tokens times the provider's list price (`ember/usage.py`). It is an estimate; the provider's bill is the truth.
 - Never commit a key. Keep it in `.env`.
+
+### Looking after Ember: dashboard and tool
+
+**Dashboard:** <http://localhost:3000/admin>. What needs attention, cost per day and per model, exam scores, practice loss, the life log, and switches: pause its learning, nap, exam, daily question limit, teach one answer.
+
+**Tool:** the same from a terminal. It needs only Python's standard library.
+
+```bash
+python3 tools/emberctl.py status                 # who it is, what needs attention, cost
+python3 tools/emberctl.py exam                   # ask it what it should know, mark the answers (free)
+python3 tools/emberctl.py log -n 50 --kind fed   # what it asked its parent
+python3 tools/emberctl.py --help                 # everything else
+```
+
+**For AI agents** `python3 tools/emberctl.py mcp` is an MCP server. Claude Code finds it through `.mcp.json` when it is started in this folder and asks before using it; other MCP clients can run the same command. An agent can read the report and the log, give an exam, talk to Ember, teach it and flip the switches. It is not offered a way to start Ember over.
+
+**Starting over.** `python3 tools/emberctl.py newborn --confirm NAME` puts the living Ember into `archive/` in its data volume and starts a new one, which asks for its language, name and gender. Nothing is deleted: `archives` lists them and `restore ARCHIVE` brings one back.
+
+The exam asks its name, age, gender and facts of its age, and compares the words of its answer with the right ones. It teaches nothing. There is no password on any of this, so keep the ports on your own machine, as `docker-compose.yml` does.
 
 ### Configuration
 
@@ -408,7 +432,7 @@ For example `EMBER_TUTOR_MODEL=claude:claude-haiku-5-5` is a fast, cheap parent.
 | `EMBER_BRAIN_SIZE` | `tiny` | size of the newborn brain: `tiny` (~4M), `small`, `medium` |
 | `EMBER_TUTOR_MODEL` | `Qwen/Qwen2.5-0.5B-Instruct` | the parent model that reads your messages (e.g. `HuggingFaceTB/SmolLM2-360M-Instruct`); `none` turns it off |
 | `EMBER_TUTOR_MODEL` = `claude`, `openai`, `gemini` | | a wiser parent behind an API: copy `.env.example` to `.env` and add the key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`). `claude:MODEL` picks a model, `claude,openai` falls back to the next. **Your messages and Ember's questions are then sent to that provider**, and billed |
-| `EMBER_TUTOR_DAILY_QUESTIONS` | `200` | how many questions of its own Ember may ask each API provider a day (counted since the last restart); your messages are not limited |
+| `EMBER_TUTOR_DAILY_QUESTIONS` | `200` | how many questions of its own Ember may ask each API provider a day; your messages are not limited |
 | `EMBER_CORPUS` | empty | a folder of `.txt` files added to the newborn's reading |
 | `EMBER_KNOWLEDGE` | empty | a folder of `.jsonl` lessons, one per line: `{"age": 7, "q": "...", "a": "...", "think": "..."}` (`think` optional) |
 | `EMBER_IDLE_LEARNING` | `1` | practise on the curriculum while awake and idle |

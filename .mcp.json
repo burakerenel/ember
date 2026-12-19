@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ember": {
+      "command": "python3",
+      "args": ["tools/emberctl.py", "mcp"]
+    }
+  }
+}

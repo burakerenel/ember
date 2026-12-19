@@ -22,6 +22,7 @@ RUN if [ "$WITH_LLM" = "1" ]; then pip install --no-cache-dir -r requirements-pa
 
 COPY ember ./ember
 COPY tests ./tests
+COPY tools ./tools
 
 ENV EMBER_HOME=/data \
     EMBER_MODE=dev \

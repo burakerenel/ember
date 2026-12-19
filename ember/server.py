@@ -40,7 +40,7 @@ from .config import Config
 from .corpus import Corpus
 from .dna import DNA
 from . import journal
-from . import feeding, growth, mindview
+from . import admin, feeding, growth, mindview
 from .activity import AWAKE, CONSOLIDATING, EXPLORING, FEEDING, LEARNING, PRACTISING, SLEEPING, THINKING
 from .chemistry import LABELS_TR as CHEM_TR, Chemistry
 from .knowledge import GENDERS, LANGUAGES, MARKERS, Knowledge, age_lessons, identity_lessons
@@ -54,6 +54,7 @@ from .eye import Eye
 from .nebula import render_face
 from .remote_tutor import can_answer, describe
 from .teach import Lesson, format_prompt, understand
+from .usage import Usage
 
 log = logging.getLogger("ember.server")
 
@@ -127,6 +128,15 @@ class EmberRuntime:
         self.life = Life(cfg, dna)
         self._journal(self.life)
         self.name: str | None = saved.get("name")
+        # looked after from the dashboard and tools/emberctl.py (admin.py)
+        self.started_at = time.time()
+        self.paused: bool = bool(saved.get("paused"))      # no learning by itself while paused
+        saved_limit = saved.get("daily_questions")         # None: never changed, .env decides
+        self.daily_questions: int = cfg.tutor_daily_questions if saved_limit is None else int(saved_limit)
+        self._limit_changed = saved_limit is not None
+        self.usage = Usage(cfg.home / "usage.json")
+        self.last_exam: dict | None = None
+        self.exam_lock = threading.Lock()
         # who it is, chosen by the user when it is set up (``setup``): the language it grows up
         # in and its gender. An Ember from before the setup existed has neither until asked.
         self.language: str | None = saved.get("language") if saved.get("language") in LANGUAGES else None
@@ -202,12 +212,20 @@ class EmberRuntime:
 
         if tutor_factory is None and cfg.tutor_model.lower() not in ("", "none", "off", "0"):
             from .remote_tutor import make_tutor
-            tutor_factory = lambda spec: make_tutor(spec, cfg.tutor_daily_questions)
+            tutor_factory = lambda spec: make_tutor(spec, self.daily_questions, self.usage)
         self.tutor = tutor_factory(cfg.tutor_model) if tutor_factory else None
+        if self.tutor is not None:
+            self.tutor.language = self.language    # it answers in the language Ember grows up in
 
         self.life.consolidator = self._consolidate
         self.life.pruner = self._prune
         self.realtime = realtime
+
+    def apply_limit(self) -> None:
+        self._limit_changed = True
+        for t in getattr(self.tutor, "tutors", [self.tutor]):
+            if hasattr(t, "daily_questions"):
+                t.daily_questions = self.daily_questions
 
     def _new_mind(self):
         weights = self.cfg.home / f"brain_{self.life.dna.fingerprint}"
@@ -222,7 +240,8 @@ class EmberRuntime:
         self.state_path.write_text(json.dumps({
             "dna": f"dna_{self.life.dna.fingerprint}.json", "name": self.name,
             "language": self.language, "gender": self.gender, "setup": self.is_set_up,
-            "awaiting_setup": self.awaiting_setup,
+            "awaiting_setup": self.awaiting_setup, "paused": self.paused,
+            "daily_questions": self.daily_questions if self._limit_changed else None,
             "chem": self.chem.to_json(), "senses": self.senses.to_json(), "surprise_base": self._surprise_base, "taste_base": self._taste_base,
             "antenna": self.antenna.to_json(),
             "usual_len": self._usual_len,
@@ -369,7 +388,7 @@ class EmberRuntime:
             time.sleep(4.0 if self.realtime else 0.05)
             life = self.life
             g = self.genes
-            if self.awaiting_setup:                # no language chosen yet: nothing to hear
+            if self.awaiting_setup or self.paused:  # no language chosen yet (nothing to hear), or paused
                 continue
             if (not life.doing.free or life.body.asleep or self.calling.is_set() or self._pending
                     or self.startle.is_set()
@@ -551,6 +570,8 @@ class EmberRuntime:
                 self.last_contact = now
             self.language, self.name, self.gender = language, name, gender
             self.corpus.lang = self.knowledge.lang = language
+            if self.tutor is not None:
+                self.tutor.language = language
             self.is_set_up, self.awaiting_setup = True, False
             ids = life.hippocampus.add([Lesson("fact", q, a, 1.0, k)
                                         for k, q, a in identity_lessons(language, name, gender)])
@@ -1027,9 +1048,14 @@ class EmberRuntime:
                     "error": getattr(self.tutor, "error", None),
                     "parents": describe(self.tutor)},
                 "meals": list(self.meals),
+                "cost": self._cost(),
                 "reading": self.reading,
                 "seconds_per_day": self.cfg.seconds_per_day,
             }
+
+    def _cost(self) -> dict:
+        u = self.usage.summary(1)
+        return {"today": u["today"]["usd"], "total": u["total"]["usd"], "calls": u["total"]["calls"]}
 
     def face_png(self, size: int = 384) -> bytes:
         size = max(64, min(768, size))
@@ -1128,6 +1154,7 @@ def create_app(cfg: Config | None = None, mind_factory: Callable | None = None,
         rt.force_sleep()
         return {"ok": True}
 
+    admin.mount(app, rt)
     return app
 
 

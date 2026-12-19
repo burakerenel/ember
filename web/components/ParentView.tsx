@@ -2,6 +2,8 @@
 
 // Ember's parent (who it is, whether it can be reached) and what Ember asked it lately.
 
+import Link from "next/link";
+import { usd } from "@/lib/money";
 import type { EmberState, Meal, Parent } from "@/lib/types";
 
 function parentStatus(p: Parent): { tone: "ok" | "wait" | "bad"; text: string } {
@@ -47,6 +49,12 @@ export default function ParentView({ state }: { state: EmberState }) {
           </div>
         );
       })}
+      {state.cost && state.cost.calls > 0 && (
+        <p className="small">
+          Harcama: bugün {usd(state.cost.today)}, toplam {usd(state.cost.total)}
+        </p>
+      )}
+      <Link className="small" href="/admin">Yönetim paneli</Link>
       {parents.length > 0 && (
         <div className="meals">
           <h2>Son sordukları</h2>

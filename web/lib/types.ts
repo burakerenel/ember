@@ -66,6 +66,7 @@ export interface EmberState {
   reading?: boolean;
   tutor?: { loading: boolean; error: string | null; parents?: Parent[] } | null;
   meals?: Meal[];
+  cost?: { today: number; total: number; calls: number };     // dollars the parent has used
 }
 
 export interface Parent {
@@ -87,3 +88,28 @@ export interface Meal {
   after: number | null;
   rewarded: boolean;
 }
+
+/** What the parent used: tokens, and dollars from list prices (unpriced = tokens without a known price). */
+export interface UsageRow { calls: number; questions: number; input: number; output: number; usd: number; unpriced: number }
+
+/** /api/admin/report: everything needed to judge how Ember is doing. */
+export interface AdminReport {
+  at: number;
+  who: { name: string | null; language: Language | null; gender: Gender | null; fingerprint: string;
+    generation: number; born_at: number; age: { years: number; days: number; total_days: number }; stage: string };
+  now: { status: Status; status_label: string; asleep: boolean; paused: boolean };
+  findings: { level: "critical" | "warning" | "info" | "good"; code: string; tr: string; en: string }[];
+  parents: Parent[];
+  usage: { today: UsageRow; total: UsageRow; models: Record<string, UsageRow>;
+    days: ({ day: string } & UsageRow)[]; since: string | null };
+  brain: { available: boolean; version: number | null; layers: number; neurons: number; pruned: number; birth_neurons: number };
+  learning: {
+    last_day: Record<string, number>;
+    practice_loss: { t: number; value: number; n: number }[];
+    exams: { age: number; score: number; passed: boolean; at: number }[];
+    last_exam: { at: number; age: number; score: number;
+      rows: { kind: string; question: string; expected: string; answer: string; score: number }[] } | null;
+  };
+}
+
+export interface LogEvent { t: number; kind: string; line: string | null }

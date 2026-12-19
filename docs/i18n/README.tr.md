@@ -377,7 +377,27 @@ docker compose up -d --build
 - Varsayılan olarak kapalıdır. Açıkken mesajların ve Ember'in soruları o sağlayıcıya gider; kapalıyken makineden hiçbir şey çıkmaz.
 - Ember acıkınca kendiliğinden sorar, bu yüzden soruları günlük olarak sınırlıdır (`EMBER_TUTOR_DAILY_QUESTIONS`).
 - Sağlayıcıya ulaşılamazsa Ember alıştırmaya döner, mesajın da düz metin olarak öğrenilir.
+- Harcaması ebeveynin yanında ve yönetim panelinde dolar olarak görünür: her çağrının token'ı, sağlayıcının liste fiyatıyla çarpılır (`ember/usage.py`). Bu bir tahmindir, kesin tutar sağlayıcının faturasındadır.
 - Anahtarı asla commit'leme, `.env` içinde tut.
+
+### Ember'e bakmak: yönetim paneli ve araç
+
+**Panel:** <http://localhost:3000/admin>. Dikkat isteyenler, gün ve model başına harcama, sınav puanları, alıştırma kaybı, hayat günlüğü ve düğmeler: öğrenmeyi duraklat, uyut, sınav yap, günlük soru sınırı, tek bir cevap öğret.
+
+**Araç:** aynısı terminalden. Yalnızca Python'ın standart kütüphanesi yeter.
+
+```bash
+python3 tools/emberctl.py status                 # kim, neye dikkat etmeli, ne harcadı
+python3 tools/emberctl.py exam                   # bilmesi gerekeni sor, cevapları puanla (ücretsiz)
+python3 tools/emberctl.py log -n 50 --kind fed   # ebeveynine ne sordu
+python3 tools/emberctl.py --help                 # gerisi
+```
+
+**Yapay zekâ araçları için** `python3 tools/emberctl.py mcp` bir MCP sunucusudur. Claude Code bu klasörde açılınca onu `.mcp.json` ile bulur ve kullanmadan önce sorar; başka MCP istemcileri aynı komutu çalıştırabilir. Rapor ve günlüğü okuyabilir, sınav yapabilir, Ember'le konuşabilir, ona öğretebilir ve düğmeleri kullanabilir. Ember'i sıfırdan başlatma yolu ona sunulmaz.
+
+**Sıfırdan başlamak.** `python3 tools/emberctl.py newborn --confirm AD` yaşayan Ember'i veri alanındaki `archive/` klasörüne kaldırır ve yenisini başlatır; yenisi dilini, adını ve cinsiyetini sorar. Hiçbir şey silinmez: `archives` listeler, `restore ARŞİV` geri getirir.
+
+Sınav adını, yaşını, cinsiyetini ve yaşına uygun bilgileri sorar, cevabındaki kelimeleri doğrusuyla karşılaştırır. Ona bir şey öğretmez. Bunların hiçbirinde parola yoktur: portları `docker-compose.yml` dosyasındaki gibi kendi makinende tut.
 
 ### Ayarlar
 
@@ -389,7 +409,7 @@ docker compose up -d --build
 | `EMBER_BRAIN_SIZE` | `tiny` | yeni doğan beynin boyu: `tiny` (~4M), `small`, `medium` |
 | `EMBER_TUTOR_MODEL` | `Qwen/Qwen2.5-0.5B-Instruct` | mesajları okuyan ebeveyn model; `none` kapatır |
 | `EMBER_TUTOR_MODEL` = `claude`, `openai`, `gemini` | | API arkasında daha bilgili bir ebeveyn: `.env.example` dosyasını `.env` olarak kopyalayıp anahtarı ekle (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`). `claude:MODEL` modeli seçer, `claude,openai` hata olursa sıradakine geçer. **Bu durumda mesajların ve Ember'in soruları o sağlayıcıya gönderilir** ve ücretlendirilir |
-| `EMBER_TUTOR_DAILY_QUESTIONS` | `200` | Ember'in her API sağlayıcısına günde kendiliğinden sorabileceği soru sayısı (son yeniden başlatmadan beri); senin mesajların sınırlanmaz |
+| `EMBER_TUTOR_DAILY_QUESTIONS` | `200` | Ember'in her API sağlayıcısına günde kendiliğinden sorabileceği soru sayısı; senin mesajların sınırlanmaz |
 | `EMBER_CORPUS` | boş | yeni doğanın okumasına eklenen `.txt` klasörü |
 | `EMBER_KNOWLEDGE` | boş | müfredata eklenen `.jsonl` dersler: `{"age": 7, "q": "...", "a": "...", "think": "..."}` |
 | `EMBER_IDLE_LEARNING` | `1` | uyanık ve boşken müfredattan çalış |

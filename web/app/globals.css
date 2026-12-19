@@ -169,8 +169,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #7fe3ff; outlin
   .hud-top h1 { flex: 1; font-size: 18px; }
   .hud-top button { flex: none; padding: 7px 12px; font-size: 13px; }
   .hud dl { margin-top: 10px; }
-  .caption { flex: 1 0 60px; display: flex; flex-direction: column; align-items: center;
-    justify-content: flex-end; transform: none; }
+  .caption { justify-content: flex-end; transform: none; }
   .panel { flex: none; padding: 12px; }
   .panel textarea { font-size: 16px; }              /* smaller text makes iOS zoom in */
   .hint { display: none; }
@@ -240,5 +239,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #7fe3ff; outlin
 .choice { background: transparent; border-color: rgba(140, 160, 220, 0.3); color: #c9cee2; }
 .choice.on { background: rgba(255, 210, 122, 0.16); border-color: #ffd27a; color: #fff2d0; }
 @media (max-width: 900px) {
-  .caption { top: 40%; bottom: 250px; width: 90vw; }
+  .caption { flex: 1 1 0; min-height: 60px; overflow: hidden; }
+  .caption .talk { flex: 0 1 auto; max-height: 34vh; }
+  .hud h1 { justify-content: flex-start; }
 }

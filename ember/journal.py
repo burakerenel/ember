@@ -90,6 +90,8 @@ def line(ev: dict, clock: str = "") -> str | None:
     if k == "learned":
         loss = ev.get("loss")
         return f"{at}öğrendi: {ev.get('lessons')} ders ağırlıklara işlendi" + (f", kayıp {loss:.3f}" if loss else "")
+    if k == "exam":
+        return f"{at}sınav oldu: {ev.get('asked')} soru, puan %{round((ev.get('score') or 0) * 100)}"
     if k == "practised":
         loss = ev.get("loss")
         return f"{at}kendi kendine çalıştı: {ev.get('rounds')} tur" + (f", kayıp {loss:.3f}" if loss else "")

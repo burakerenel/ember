@@ -5,6 +5,9 @@
     python -m ember gui            # desktop window with the nebula face
     python -m ember run --beats 20 # headless life loop
     python -m ember face -o me.png # draw a face for a newborn (or --dna file)
+    python -m ember newborn        # put the living Ember away; the next start is a new one
+    python -m ember archives       # the Embers that were put away
+    python -m ember restore NAME   # bring one back
 """
 from __future__ import annotations
 
@@ -44,12 +47,28 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8000)
 
+    sub.add_parser("newborn", help="archive the living Ember so the next start is a newborn (stop Ember first)")
+    sub.add_parser("archives", help="list archived Embers")
+    rs = sub.add_parser("restore", help="bring an archived Ember back (stop Ember first)")
+    rs.add_argument("archive")
+
     args = p.parse_args(argv)
     if args.cmd == "api":
         from .gateway import serve_gateway
         serve_gateway(args.host, args.port)
         return 0
     cfg = Config()
+    if args.cmd in ("newborn", "archives", "restore"):
+        from . import archive
+        try:
+            out = (archive.newborn(cfg.home) if args.cmd == "newborn" else
+                   archive.archives(cfg.home) if args.cmd == "archives" else
+                   archive.restore(cfg.home, args.archive))
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 1
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0
     from . import journal
     journal.setup()
 

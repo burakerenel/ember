@@ -21,6 +21,7 @@ import time
 
 from .teach import Understanding
 from .tutor import Tutor
+from .usage import Usage, today
 
 log = logging.getLogger("ember.tutor")
 
@@ -33,13 +34,12 @@ def _claude(key: str):
     import anthropic
     client = anthropic.Anthropic(api_key=key, timeout=TIMEOUT, max_retries=1)
 
-    def ask(model: str, system: str, text: str) -> str:
+    def ask(model: str, system: str, text: str) -> tuple[str, int, int]:
         r = client.messages.create(model=model, max_tokens=MAX_TOKENS, system=system,
                                    output_config={"effort": "low"},
                                    messages=[{"role": "user", "content": text}])
-        if r.stop_reason == "refusal":
-            raise RuntimeError("the model declined to answer")
-        return "".join(b.text for b in r.content if b.type == "text")
+        out = "" if r.stop_reason == "refusal" else "".join(b.text for b in r.content if b.type == "text")
+        return out, r.usage.input_tokens, r.usage.output_tokens
     return ask
 
 
@@ -47,10 +47,11 @@ def _openai(key: str):
     import openai
     client = openai.OpenAI(api_key=key, timeout=TIMEOUT, max_retries=1)
 
-    def ask(model: str, system: str, text: str) -> str:
+    def ask(model: str, system: str, text: str) -> tuple[str, int, int]:
         r = client.responses.create(model=model, instructions=system, input=text, store=False,
                                     reasoning={"effort": "low"}, max_output_tokens=MAX_TOKENS)
-        return r.output_text
+        u = r.usage
+        return r.output_text, u.input_tokens if u else 0, u.output_tokens if u else 0
     return ask
 
 
@@ -58,10 +59,12 @@ def _gemini(key: str):
     from google import genai
     client = genai.Client(api_key=key, http_options={"timeout": int(TIMEOUT * 1000)})
 
-    def ask(model: str, system: str, text: str) -> str:
+    def ask(model: str, system: str, text: str) -> tuple[str, int, int]:
         r = client.interactions.create(model=model, system_instruction=system, input=text, store=False,
                                        generation_config={"thinking_level": "low"})
-        return r.output_text
+        u = r.usage                            # thinking is counted apart and billed as output
+        return (r.output_text, (u.total_input_tokens or 0) if u else 0,
+                (u.total_output_tokens or 0) + (u.total_thought_tokens or 0) if u else 0)
     return ask
 
 
@@ -74,13 +77,15 @@ PROVIDERS = {
 
 
 class RemoteTutor(Tutor):
-    def __init__(self, provider: str, model: str = "", daily_questions: int = 200, ask=None):
+    def __init__(self, provider: str, model: str = "", daily_questions: int = 200, ask=None,
+                 usage: Usage | None = None):
         default, key_name, connect = PROVIDERS[provider]
         self.model_name = model or default
         self.daily_questions = daily_questions
         self.error: str | None = None
         self.lock = threading.Lock()
-        self._day, self._full_day, self._asked, self._rest_until = "", "", 0, 0.0
+        self.usage = usage or Usage()
+        self._full_day, self._rest_until = "", 0.0
         self._key = os.environ.get(key_name, "").strip()
         self._ask = ask
         if ask is None:
@@ -108,19 +113,19 @@ class RemoteTutor(Tutor):
         return False
 
     @property
+    def asked(self) -> int:
+        return self.usage.asked(self.model_name)
+
+    @property
     def can_answer(self) -> bool:
         """May Ember ask something of its own now?"""
         if not self.available or time.monotonic() < self._rest_until:
             return False
-        today = time.strftime("%Y-%m-%d")
-        with self.lock:
-            if self._day != today:
-                self._day, self._asked = today, 0
-            free = self._asked < self.daily_questions
-            if not free and self._full_day != today:
-                self._full_day = today
-                log.info("bugünlük soru sınırı doldu: %s (%d)", self.model_name, self.daily_questions)
-            return free
+        free = self.asked < self.daily_questions
+        if not free and self._full_day != today():
+            self._full_day = today()
+            log.info("bugünlük soru sınırı doldu: %s (%d)", self.model_name, self.daily_questions)
+        return free
 
     def complete(self, text: str, messages: list[dict] | None = None, max_new_tokens: int = 500) -> str:
         msgs = messages or self._messages(text)
@@ -130,8 +135,11 @@ class RemoteTutor(Tutor):
                 f"{'Message' if m['role'] == 'user' else 'Reply'}: {m['content']}" for m in shots)
         try:
             out = self._ask(self.model_name, system, last)
+            if isinstance(out, tuple):
+                out, tokens_in, tokens_out = out
+                self.usage.add(self.model_name, tokens_in, tokens_out)
             if not (out or "").strip():
-                raise RuntimeError("empty answer")
+                raise RuntimeError("empty or declined answer")
         except Exception as e:
             self._fail(e)
             return ""
@@ -141,8 +149,7 @@ class RemoteTutor(Tutor):
     def answer(self, question: str, age: float) -> str | None:
         if not self.can_answer:
             return None
-        with self.lock:
-            self._asked += 1
+        self.usage.question(self.model_name)
         return super().answer(question, age)
 
 
@@ -159,6 +166,15 @@ class TutorChain:
     @property
     def can_answer(self) -> bool:
         return any(can_answer(t) for t in self.tutors)
+
+    @property
+    def language(self) -> str | None:
+        return self.tutors[0].language
+
+    @language.setter
+    def language(self, lang: str | None) -> None:
+        for t in self.tutors:
+            t.language = lang
 
     @property
     def loading(self) -> bool:
@@ -196,18 +212,18 @@ def describe(tutor) -> list[dict]:
         free = t.can_answer if remote else True          # also starts a new day's count
         out.append({"name": getattr(t, "model_name", "?"), "remote": remote,
                     "loading": bool(getattr(t, "loading", False)), "error": getattr(t, "error", None),
-                    "asked": t._asked if remote else None, "limit": t.daily_questions if remote else None,
-                    "full": remote and not free and t._asked >= t.daily_questions})
+                    "asked": t.asked if remote else None, "limit": t.daily_questions if remote else None,
+                    "full": remote and not free and t.asked >= t.daily_questions})
     return out
 
 
-def make_tutor(spec: str, daily_questions: int = 200):
+def make_tutor(spec: str, daily_questions: int = 200, usage: Usage | None = None):
     """The parent (or parents) named by ``EMBER_TUTOR_MODEL``."""
     tutors = []
     for name in filter(None, (s.strip() for s in spec.split(","))):
         provider, _, model = name.partition(":")
         if provider.lower() in PROVIDERS:
-            tutors.append(RemoteTutor(provider.lower(), model.strip(), daily_questions))
+            tutors.append(RemoteTutor(provider.lower(), model.strip(), daily_questions, usage=usage))
         else:
             tutors.append(Tutor(name))
     return tutors[0] if len(tutors) == 1 else TutorChain(tutors)
