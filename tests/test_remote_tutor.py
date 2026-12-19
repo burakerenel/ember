@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from ember.remote_tutor import RemoteTutor, TutorChain, make_tutor
+from ember.remote_tutor import RemoteTutor, TutorChain, describe, make_tutor
 
 FACT = {"question": False, "ember_name": None, "tone": 0.2, "reply": "Tamam.", "facts": [
     {"key": "ember.father.name", "questions": ["Babanın adı ne?"], "answer": "Babamın adı Hamza."}]}
@@ -33,6 +33,8 @@ def test_own_questions_are_capped_but_messages_are_always_read():
     assert t.answer("Gök ne?", 3) and t.answer("Gök ne?", 3)
     assert not t.can_answer and t.answer("Gök ne?", 3) is None
     assert t.available and t.read("Senin babanın adı Hamza.").facts
+    shown = describe(TutorChain([t]))[0]
+    assert shown["asked"] == shown["limit"] == 2 and shown["full"] and shown["error"] is None
 
 
 def test_after_a_failure_it_rests_hides_the_key_and_recovers(monkeypatch):

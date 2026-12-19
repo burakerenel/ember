@@ -560,3 +560,12 @@ def test_thoughts_split_in_every_language():
     assert split_thought("Thought: 3 + 4 = 7. Answer: 7") == ("3 + 4 = 7.", "7")
     assert split_thought("Gedanke: 3 + 4 = 7. Antw") == ("3 + 4 = 7.", "")
     assert split_thought("Ged") == ("", "")
+
+
+def test_state_shows_the_parent_and_the_last_meals(client):
+    rt = client.app.state.ember
+    s = client.get("/api/state").json()
+    assert s["meals"] == [] and s["reading"] is False and len(s["tutor"]["parents"]) == 1
+    rt.feed(age=5)
+    meal = client.get("/api/state").json()["meals"][0]
+    assert meal["question"] and meal["answer"] == "Gökyüzü mavidir."

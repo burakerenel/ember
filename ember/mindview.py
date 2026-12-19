@@ -90,8 +90,10 @@ def _layers(model):
 def concept_map(mind, words: list[str], neighbours: int = 5, timeout: float = 4.0) -> dict:
     """Place ``words`` by Ember's own vectors. Returns nodes (x, y in -1..1), links and
     each word's nearest concepts. ``busy`` if the mind stayed occupied for ``timeout``."""
-    if not getattr(mind, "available", False) or getattr(mind, "tok", None) is None or not words:
+    if not getattr(mind, "available", False) or getattr(mind, "tok", None) is None:
         return {"available": False, "nodes": [], "links": []}
+    if not words:                        # the weights were busy, so no words could be read
+        return {"available": True, "busy": True, "nodes": [], "links": []}
     import numpy as np
     import torch
 

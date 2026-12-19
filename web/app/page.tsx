@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import BrainView from "@/components/BrainView";
 import MindView from "@/components/MindView";
 import Setup from "@/components/Setup";
+import ParentView from "@/components/ParentView";
 import SpaceScene from "@/components/SpaceScene";
 import type { EmberState } from "@/lib/types";
 
@@ -61,6 +62,19 @@ export default function Home() {
   const [setupLater, setSetupLater] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [notice, setNotice] = useState("");
+  const [details, setDetails] = useState(false);   // phones: the full state card is folded away
+  const [small, setSmall] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const readingFrom = useRef(0);                    // when it started reading the last message
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 900px)");
+    const set = () => setSmall(mq.matches);
+    set();
+    mq.addEventListener("change", set);
+    // on a touch screen focusing would open the keyboard over Ember
+    if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
+    return () => mq.removeEventListener("change", set);
+  }, []);
   const [showMind, setShowMind] = useState<false | "map" | "brain">(false);
   // smell and hearing: while typing, the draft (only smelled, never kept) and the gaps between keys
   const keysRef = useRef<number[]>([]);
@@ -94,6 +108,10 @@ export default function Home() {
         if (alive) {
           setState(s);
           setOffline(false);
+          if (readingFrom.current && s.reading === false && Date.now() - readingFrom.current > 1500) {
+            readingFrom.current = 0;
+            setNotice("");
+          }
         }
       } catch {
         if (alive) setOffline(true);
@@ -118,6 +136,7 @@ export default function Home() {
     setAnswer("");
     setThought("");
     setNotice("");
+    readingFrom.current = 0;
     setPhase("sending");
     setStreaming(true);
     try {
@@ -130,6 +149,8 @@ export default function Home() {
       if (!r.ok || !r.body) {
         const err = await r.json().catch(() => ({}));
         setNotice(err.error ?? "Ember şu an cevap veremiyor.");
+        setPhase("");
+        setText((t) => t || prompt);       // give the message back, so it can be sent again
         return;
       }
       const reader = r.body.getReader();
@@ -150,13 +171,17 @@ export default function Home() {
           if (ev.think) setThought((a) => a + ev.think);
           if (ev.t) setAnswer((a) => a + ev.t);
           if (ev.done) setPhase("answered");
-          if (ev.done && ev.reading) setNotice("Söylediğini okuyor. Bir şey öğrettiysen hemen ağırlıklarına işleyecek.");
+          if (ev.done && ev.reading) {
+            readingFrom.current = Date.now();
+            setNotice("Söylediğini okuyor. Bir şey öğrettiysen hemen ağırlıklarına işleyecek.");
+          }
         }
       }
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
         setNotice("Bağlantı koptu. Mesajın gitmemiş olabilir, yeniden gönderebilirsin.");
         setPhase("");
+        setText((t) => t || prompt);
       }
     } finally {
       if (abortRef.current === ctrl) setStreaming(false);
@@ -172,19 +197,30 @@ export default function Home() {
   const needsSetup = !!s && !s.setup.done && (s.setup.awaiting || !setupLater);
 
   return (
-    <main>
+    <main className={showMind ? "mind-open" : ""}>
       <SpaceScene state={state} />
 
       <section className="hud" aria-label="Ember'in durumu">
-        <h1>
-          {s?.name ?? "İsimsiz"}
-          {s && (
-            <button className="link edit" onClick={() => setSetupOpen(true)} title="Dilini, adını ve cinsiyetini değiştir">
-              düzenle
-            </button>
+        <div className="hud-top">
+          <h1>
+            {s?.name ?? "İsimsiz"}
+            {s && (
+              <button className="link edit" onClick={() => setSetupOpen(true)} title="Dilini, adını ve cinsiyetini değiştir">
+                düzenle
+              </button>
+            )}
+          </h1>
+          {s && small && (
+            <>
+              <span className={`mood mood-${s.mood.key}`}>{s.mood.label}</span>
+              <button className="ghost" onClick={() => setDetails(!details)} aria-expanded={details}>
+                {details ? "Gizle" : "Ayrıntılar"}
+              </button>
+            </>
           )}
-        </h1>
-        {s ? (
+        </div>
+        {offline && s && <p className="warn" role="status">Bağlantı koptu, yeniden deneniyor. Gördüklerin son bilinen hali.</p>}
+        {s ? small && !details ? null : (
           <dl>
             <dt>Yaş</dt>
             <dd>
@@ -213,7 +249,7 @@ export default function Home() {
             </dd>
             {(s.chemicals ?? []).map((c) => (
               <span key={c.key} style={{ display: "contents" }}>
-                <dt>{c.label}</dt>
+                <dt className="cap">{c.label}</dt>
                 <dd>
                   <span className={`bar chem chem-${c.key}`} title={`${pct(c.level)}`}>
                     <span style={{ width: pct(c.level) }} />
@@ -281,7 +317,7 @@ export default function Home() {
         ) : (
           <p className="small">{offline ? "Ember'e ulaşılamıyor." : "Bağlanıyor…"}</p>
         )}
-        {s && (
+        {s && showMind !== "brain" && (!small || details) && (
           <button className="brain-open" onClick={() => setShowMind("brain")} title="Sinek beynini büyüt">
             <BrainView compact />
           </button>
@@ -313,7 +349,11 @@ export default function Home() {
             <Talk s={s} asked={shownAsked} answer={shownAnswer} thought={shownThought} waiting={streaming} />
           </div>
         )}
+        {s && !(small && showMind) && <ParentView state={s} />}
         <textarea
+          ref={inputRef}
+          name="prompt"
+          aria-label="Ember'e yaz"
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -326,8 +366,7 @@ export default function Home() {
             }
           }}
           placeholder="Bir şey yaz, sor ya da öğret. Örnek: Senin adın artık Nova."
-          rows={5}
-          autoFocus
+          rows={small ? 2 : 4}
         />
         <div className="buttons">
           <button onClick={send} disabled={!text.trim() || offline}>

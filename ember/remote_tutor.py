@@ -80,7 +80,7 @@ class RemoteTutor(Tutor):
         self.daily_questions = daily_questions
         self.error: str | None = None
         self.lock = threading.Lock()
-        self._day, self._asked, self._rest_until = "", 0, 0.0
+        self._day, self._full_day, self._asked, self._rest_until = "", "", 0, 0.0
         self._key = os.environ.get(key_name, "").strip()
         self._ask = ask
         if ask is None:
@@ -116,7 +116,11 @@ class RemoteTutor(Tutor):
         with self.lock:
             if self._day != today:
                 self._day, self._asked = today, 0
-            return self._asked < self.daily_questions
+            free = self._asked < self.daily_questions
+            if not free and self._full_day != today:
+                self._full_day = today
+                log.info("bugünlük soru sınırı doldu: %s (%d)", self.model_name, self.daily_questions)
+            return free
 
     def complete(self, text: str, messages: list[dict] | None = None, max_new_tokens: int = 500) -> str:
         msgs = messages or self._messages(text)
@@ -182,6 +186,19 @@ class TutorChain:
 def can_answer(tutor) -> bool:
     """Any tutor, local or remote: can it take a question from Ember right now?"""
     return bool(getattr(tutor, "can_answer", getattr(tutor, "available", False)))
+
+
+def describe(tutor) -> list[dict]:
+    """Every parent for the interface. Never waits for a local model to load."""
+    out = []
+    for t in getattr(tutor, "tutors", [tutor]):
+        remote = isinstance(t, RemoteTutor)
+        free = t.can_answer if remote else True          # also starts a new day's count
+        out.append({"name": getattr(t, "model_name", "?"), "remote": remote,
+                    "loading": bool(getattr(t, "loading", False)), "error": getattr(t, "error", None),
+                    "asked": t._asked if remote else None, "limit": t.daily_questions if remote else None,
+                    "full": remote and not free and t._asked >= t.daily_questions})
+    return out
 
 
 def make_tutor(spec: str, daily_questions: int = 200):

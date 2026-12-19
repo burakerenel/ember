@@ -40,6 +40,13 @@ export default function MindView({ onClose, start = "map" }: { onClose: () => vo
     loadMap();
   }, [loadMap]);
 
+  // its mind was busy: ask again by itself
+  useEffect(() => {
+    if (tab !== "map" || loading || !map?.busy) return;
+    const id = setTimeout(loadMap, 2000);
+    return () => clearTimeout(id);
+  }, [tab, loading, map, loadMap]);
+
   // the layers: a few times a second while this tab is open
   useEffect(() => {
     if (tab !== "layers") return;
@@ -100,10 +107,10 @@ export default function MindView({ onClose, start = "map" }: { onClose: () => vo
       {tab === "map" && (
         <div className="mind-body">
           <div className="mind-map">
-            {!map || loading ? (
+            {!map || (loading && !map.busy) ? (
               <p className="small">Ağırlıklarından okunuyor…</p>
             ) : map.busy ? (
-              <p className="small">Şu an zihni meşgul (öğreniyor ya da düşünüyor). Birazdan yenile.</p>
+              <p className="small">Şu an zihni meşgul (öğreniyor ya da düşünüyor). Boşalınca harita kendiliğinden gelecek.</p>
             ) : !map.available || !nodes.length ? (
               <p className="small">Dil modeli yüklenmedi, harita yok.</p>
             ) : (

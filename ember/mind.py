@@ -351,6 +351,9 @@ class Mind:
         shutil.rmtree(tmp, ignore_errors=True)
         self.model.save_pretrained(tmp, safe_serialization=True)
         self.tok.save_pretrained(tmp)
+        record = self.weights_dir / "neurons.json"      # what grew when (growth.py) lives beside the weights
+        if record.exists():
+            shutil.copy2(record, tmp / record.name)
         if self.weights_dir.exists():
             shutil.rmtree(old, ignore_errors=True)
             self.weights_dir.rename(old)

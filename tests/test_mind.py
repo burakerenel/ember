@@ -159,6 +159,8 @@ def test_the_brain_grows_without_forgetting(tmp_path):
     assert any(f > 0 for f in snap["layers"][0]["fire"])
     again = Mind("newborn", tmp_path / "brain", seed=3)       # a restart loads the grown brain
     assert again.available and len(again.model.model.layers) == 5
+    kept = Brain(again, g).load()                             # and remembers what it was born with
+    assert kept["version"] == 3 and kept["birth_width"] == width and kept["layers"][-1]["born_in"] == 3
 
 
 def test_vector_and_lasting_avoidance_on_a_real_newborn(tmp_path):
@@ -172,3 +174,23 @@ def test_vector_and_lasting_avoidance_on_a_real_newborn(tmp_path):
     before = mind.surprise("", text)
     mind.avoid(text, steps=4, lr=1e-2)
     assert mind.surprise("", text) > before
+
+
+def test_a_busy_mind_is_not_a_missing_one(tmp_path):
+    """While it learns the weights are locked: the map says busy, not that there is no model."""
+    from ember import mindview
+    mind = Mind("newborn", tmp_path / "brain", seed=6)
+    held, done = threading.Event(), threading.Event()
+
+    def learning():                       # another thread, as in life: the lock is re-entrant
+        with mind.lock:
+            held.set()
+            done.wait(10)
+    t = threading.Thread(target=learning)
+    t.start()
+    held.wait(10)
+    words = mindview.expected_words(mind, timeout=0.01)
+    done.set()
+    t.join()
+    m = mindview.concept_map(mind, words)
+    assert words == [] and m["available"] and m["busy"]

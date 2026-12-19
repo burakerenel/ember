@@ -33,6 +33,7 @@ import math
 import threading
 import time
 from pathlib import Path
+from collections import deque
 from typing import Callable
 
 from .config import Config
@@ -51,7 +52,7 @@ from .antenna import Antenna
 from .avoidance import Avoidance, Either
 from .eye import Eye
 from .nebula import render_face
-from .remote_tutor import can_answer
+from .remote_tutor import can_answer, describe
 from .teach import Lesson, format_prompt, understand
 
 log = logging.getLogger("ember.server")
@@ -149,6 +150,7 @@ class EmberRuntime:
         self.last_surprise: float | None = None
         self.last_prompt, self.last_prompt_answer = "", ""
         self.last_question, self.last_question_answer = "", ""     # what it last asked itself
+        self.meals: deque[dict] = deque(maxlen=5)      # its last questions and the answers, RAM only
         self.last_contact: float = saved.get("last_contact", time.time())
         body = saved.get("body") or {}
         ember_day = cfg.seconds_per_day
@@ -491,6 +493,10 @@ class EmberRuntime:
         if m is not None:
             self.last_question, self.last_question_answer = m.question, m.answer or ""
             if m.answer:
+                self.meals.appendleft({"id": time.time(), "question": m.question, "answer": m.answer,
+                                       "before": round(m.before, 3),
+                                       "after": None if m.after is None else round(m.after, 3),
+                                       "rewarded": m.rewarded})
                 # already pressed into the weights; the trace is slept on tonight
                 ids = life.hippocampus.add([Lesson("teaching", m.question, m.answer, 0.6)])
                 life.hippocampus.mark_trained(ids)
@@ -948,6 +954,8 @@ class EmberRuntime:
         m = mindview.concept_map(self.mind, words)
         if m.get("nodes"):
             self._concepts = (time.time(), m)
+        elif m.get("busy") and self._concepts:
+            return self._concepts[1]                 # busy learning: the map as it last was
         return m
 
     def force_sleep(self) -> None:
@@ -1016,7 +1024,10 @@ class EmberRuntime:
                 "mind": {"available": self.mind.available, "error": getattr(self.mind, "error", None)},
                 "tutor": None if self.tutor is None else {
                     "loading": getattr(self.tutor, "loading", False),
-                    "error": getattr(self.tutor, "error", None)},
+                    "error": getattr(self.tutor, "error", None),
+                    "parents": describe(self.tutor)},
+                "meals": list(self.meals),
+                "reading": self.reading,
                 "seconds_per_day": self.cfg.seconds_per_day,
             }
 

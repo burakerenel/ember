@@ -60,12 +60,13 @@ export default function BrainView({ compact = false }: { compact?: boolean }) {
       }
     };
     poll();
-    const id = setInterval(poll, 300);
+    // the small view is a picture on the side: it does not need every spark
+    const id = setInterval(poll, compact ? 1500 : 300);
     return () => {
       alive = false;
       clearInterval(id);
     };
-  }, []);
+  }, [compact]);
 
   // the places only change when the brain's shape does (a night of growth), not on every poll
   const layers = data?.available ? data.layers : undefined;

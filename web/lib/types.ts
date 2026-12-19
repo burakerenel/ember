@@ -63,4 +63,27 @@ export interface EmberState {
   eye?: { facets: number[]; looming: number; drift: number };
   avoid?: { text: string; level: number; count: number; lasting: boolean }[];
   explore?: number;
+  reading?: boolean;
+  tutor?: { loading: boolean; error: string | null; parents?: Parent[] } | null;
+  meals?: Meal[];
+}
+
+export interface Parent {
+  name: string;
+  remote: boolean;
+  loading: boolean;
+  error: string | null;
+  asked: number | null;
+  limit: number | null;
+  full: boolean;
+}
+
+/** One question Ember asked by itself, its parent's answer, and its surprise before and after. */
+export interface Meal {
+  id: number;
+  question: string;
+  answer: string;
+  before: number;
+  after: number | null;
+  rewarded: boolean;
 }

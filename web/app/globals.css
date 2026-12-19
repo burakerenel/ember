@@ -6,8 +6,10 @@ main { position: fixed; inset: 0; }
 
 .hud { position: absolute; top: 20px; left: 22px; width: 260px; padding: 14px 16px;
   background: rgba(8, 10, 22, 0.55); border: 1px solid rgba(140, 160, 220, 0.15); border-radius: 14px;
-  backdrop-filter: blur(6px); font-size: 13px; }
-.hud h1 { margin: 0 0 10px; font-size: 22px; font-weight: 600; letter-spacing: 0.02em; }
+  backdrop-filter: blur(6px); font-size: 13px; max-height: calc(100vh - 40px); overflow: auto; }
+.hud-top { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.hud .cap { text-transform: capitalize; }
+.hud h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: 0.02em; }
 .hud dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 0; }
 .hud dt { color: #8d93ad; }
 .hud dd { margin: 0; }
@@ -52,12 +54,6 @@ button.ghost { background: transparent; border-color: rgba(140, 160, 220, 0.3); 
 button:disabled { opacity: 0.4; cursor: default; }
 .notice { margin: 0; font-size: 13px; color: #ffd27a; }
 .hint { margin: 0; font-size: 11px; color: #7a8099; }
-
-@media (max-width: 900px) {
-  .hud { width: auto; right: 22px; font-size: 12px; }
-  .panel { top: auto; height: auto; left: 22px; width: auto; }
-  .caption { top: 55%; width: 86vw; }
-}
 
 .thought { margin: 10px 0 0; font-size: 14px; line-height: 1.6; font-style: italic; color: rgba(190, 200, 255, 0.8); }
 
@@ -144,9 +140,61 @@ button.brain-open { display: block; width: 100%; margin-top: 10px; padding: 0; b
   justify-content: flex-end; gap: 8px; }
 .said .answer { margin: 0; font-size: 15px; }
 .said .thought { margin: 0; font-size: 13px; }
+
+/* Ember's parent and the questions it asked */
+.parent { flex: 0 1 auto; min-height: 0; margin-bottom: auto; overflow: auto; font-size: 13px; line-height: 1.45; }
+.parent h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: #8d93ad; }
+.parent p { margin: 0; }
+.parent-row { display: flex; gap: 10px; margin-bottom: 8px; }
+.parent-row > div { min-width: 0; overflow-wrap: anywhere; }
+.parent-row strong { font-weight: 600; }
+.parent summary { cursor: pointer; }
+.dot { flex: none; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; }
+.dot-ok { background: #7dffb5; } .dot-wait { background: #ffd27a; } .dot-bad { background: #ff8a6a; }
+.meals { margin-top: 16px; }
+.meals ol { margin: 0; padding: 0; list-style: none; }
+.meals li { padding: 9px 0; border-top: 1px solid rgba(140, 160, 220, 0.15); overflow-wrap: anywhere; }
+.meals b { margin-right: 4px; font-weight: 400; color: #8d93ad; }
+.meals .asked { color: #ffd9a0; }
+.meals .gain { color: #7dffb5; }
+button:focus-visible, summary:focus-visible { outline: 2px solid #7fe3ff; outline-offset: 2px; }
+
+/* phones and narrow windows: state on top, Ember in the middle, the prompt below */
 @media (max-width: 900px) {
-  .mind { right: 20px; bottom: 250px; }
-  .said { display: none; }
+  main { display: flex; flex-direction: column; gap: 10px;
+    padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); }
+  .hud, .panel, .caption, .mind { position: relative; inset: auto; width: auto; }
+  .hud { flex: 0 1 auto; min-height: 52px; max-height: none; padding: 10px 14px; }
+  .hud-top { margin: 0; }
+  .hud-top h1 { flex: 1; font-size: 18px; }
+  .hud-top button { flex: none; padding: 7px 12px; font-size: 13px; }
+  .hud dl { margin-top: 10px; }
+  .caption { flex: 1 0 60px; display: flex; flex-direction: column; align-items: center;
+    justify-content: flex-end; transform: none; }
+  .panel { flex: none; padding: 12px; }
+  .panel textarea { font-size: 16px; }              /* smaller text makes iOS zoom in */
+  .hint { display: none; }
+  /* only the last question, so Ember stays in sight */
+  .parent { max-height: 26vh; }
+  .parent h2, .meals li:not(:first-child) { display: none; }
+  .parent-row { margin-bottom: 4px; }
+  .parent-row > div { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+  .meals { margin-top: 0; }
+  .meals li { padding: 6px 0 0; }
+
+  .mind-open .hud, .mind-open .caption { display: none; }
+  .mind { order: -1; flex: 1; min-height: 0; padding: 12px; }
+  .mind header { flex-wrap: wrap; gap: 10px; }
+  .mind header h2 { flex: 1; }
+  .mind header nav { order: 1; flex: 1 0 100%; gap: 6px; }
+  .mind header nav button { flex: 1; padding: 8px 4px; font-size: 13px; }
+  .mind-body { flex-direction: column; }
+  .mind-side { width: auto; max-height: 34%; overflow: auto; }
+  .mind .grid .row { gap: 1px; }
+  .mind .grid .row span { width: 112px; margin-right: 4px; font-size: 10px; }
+  .brain:not(.compact) canvas { max-height: none; }
+  .brain .zoom { position: static; justify-content: flex-end; margin-top: 8px; }
+  .said { flex: 0 1 auto; max-height: 22vh; }
 }
 
 /* under Ember: its own mind, then the talk with the user as one question and one answer */
